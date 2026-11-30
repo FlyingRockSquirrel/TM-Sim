@@ -3,16 +3,13 @@ From stdpp Require Export gmap.
 
 Set Allow StrictProp.
 
+Section HTerms. 
+
 Inductive HTerm :=
 | HVar : nat -> HTerm
 | HApp : HTerm -> HTerm -> HTerm
 | HAbs : nat -> HTerm -> HTerm
 | HAddr : nat -> HTerm.
-
-Inductive Term :=
-| Var : nat -> Term
-| App : Term -> Term -> Term
-| Abs : nat -> Term -> Term.
 
 Fixpoint subst substin substout body :=
 match body with
@@ -35,16 +32,6 @@ Fixpoint is_closed_aux (vars : list nat) (t : HTerm) : Prop :=
 
 Definition is_closed (t : HTerm) : Prop :=
   is_closed_aux nil t. 
-
-Fixpoint t_subst substin substout body :=
-match body with
-| Var i =>
-  if Nat.eqb i substout then substin else Var i
-| App t u => App (t_subst substin substout t) (t_subst substin substout u)
-| Abs n t => 
-  if Nat.eqb n substout then Abs n t 
-    else Abs n (t_subst substin substout t)
-end. 
 
 Lemma subst_is_closed_noop_aux : 
   forall t n t' aux, 
@@ -77,6 +64,144 @@ Proof.
   - eapply H.
 Qed.  
 
+Global Instance HTerm_eq_dec : 
+  EqDecision HTerm.
+Proof.
+  unfold EqDecision. intros. unfold Decision.
+  revert x. revert y. 
+  induction y; induction x; try (right; congruence).
+  - destruct (PeanoNat.Nat.eq_dec n n0); [left|right]; congruence.
+  - specialize (IHy1 x1). specialize (IHy2 x2). 
+    destruct IHy1; destruct IHy2; try (right; congruence).
+    left. congruence.
+  - specialize (IHy x).
+    destruct (PeanoNat.Nat.eq_dec n n0); [|right]; try congruence.
+    subst.
+    destruct IHy; [left | right]; try congruence.
+  - destruct (PeanoNat.Nat.eq_dec n n0); [left|right]; congruence.
+Qed. 
+
+Fixpoint ast_size t : nat :=
+  match t with
+  | HVar _ => 1
+  | HApp t1 t2 => 1 + ast_size t1 + ast_size t2
+  | HAbs _ t => 1 + ast_size t
+  | HAddr _ => 1
+  end.
+
+Fixpoint vars t : gset nat :=
+match t with
+  | HVar n => union {[n]} ∅
+  | HApp t1 t2 => union (vars t1) (vars t2)
+  | HAbs n t => union {[n]} (vars t)
+  | HAddr _ => ∅
+  end.
+
+Fixpoint addrs t : gset nat :=
+match t with
+  | HVar n => ∅
+  | HApp t1 t2 => union (addrs t1) (addrs t2)
+  | HAbs n t => (addrs t)
+  | HAddr n => union {[n]} ∅
+  end.
+
+Fixpoint parameterized_size_hterm t n : nat :=
+  match t with
+  | HVar _ => Nat.log2_up n
+  | HApp t1 t2 => 1 + parameterized_size_hterm t1 n + parameterized_size_hterm t2 n
+  | HAbs _ t => 1 + parameterized_size_hterm t n
+  | HAddr n => Nat.log2_up n
+  end.
+
+Inductive Subterm : HTerm -> HTerm -> Prop :=
+| HAppSTL :
+  forall t1 t2 t_sub, 
+    Subterm t_sub t1 ->
+    Subterm t_sub (HApp t1 t2)
+| HAppSTR : 
+  forall t1 t2 t_sub, 
+    Subterm t_sub t2 ->
+    Subterm t_sub (HApp t1 t2)
+| HAbsST : 
+  forall n t t_sub, 
+    Subterm t_sub t ->
+    Subterm t_sub (HAbs n t)
+| HReflST : 
+  forall t, 
+    Subterm t t. 
+
+
+Lemma subst_addr_subset : 
+  forall t1 n t2, 
+    forall n', 
+      elem_of n' (addrs (subst t2 n t1)) ->
+      elem_of n' (addrs (HApp (HAbs n t1) t2)). 
+Proof.
+  induction t1; pose proof True as H. 
+  - simpl. intros. destruct (n =? n0) eqn:neq.
+    + rewrite elem_of_union. right. eassumption. 
+    + simpl in H0. rewrite elem_of_empty in H0. contradiction.
+  - intros. simpl in *.
+    specialize (IHt1_1 n t2 n').
+    specialize (IHt1_2 n t2 n').
+    rewrite elem_of_union in H0.
+    destruct H0.
+    + specialize (IHt1_1 H0).
+      rewrite elem_of_union in IHt1_1.
+      destruct IHt1_1.
+      * eapply elem_of_union. left. eapply elem_of_union. left; assumption.
+      * eapply elem_of_union. right; assumption.
+    + specialize (IHt1_2 H0).
+      rewrite elem_of_union in IHt1_2.
+      destruct IHt1_2.
+      * eapply elem_of_union. left. eapply elem_of_union. right. assumption.
+      * eapply elem_of_union. right. assumption.
+  - intros. simpl in *. destruct (n =? n0) eqn:neq.
+    + simpl in H0.  
+      eapply elem_of_union. left. assumption.
+    + simpl in H0. 
+      eapply IHt1; eassumption.
+  - intros. simpl in *. eapply elem_of_union. left. assumption.
+Qed. 
+
+Lemma subterm_dom_subset : 
+  forall t t', 
+    Subterm t' t ->
+    subseteq (addrs t') (addrs t). 
+Proof. 
+  induction t; pose proof True as H; intros. 
+  - inversion H0; subst. 
+    simpl in *.  set_solver. 
+  - inversion H0; subst. 
+    + simpl.  specialize (IHt1 _ H3).
+      set_solver. 
+    + simpl in *. specialize (IHt2 _ H3).
+      set_solver. 
+    + set_solver. 
+  - simpl in *. inversion H0; subst; simpl;[ eapply IHt; try eassumption|].
+    set_solver. 
+  - inversion H0; subst. set_solver. 
+Qed.  
+
+End HTerms. 
+
+Section Terms. 
+
+Inductive Term :=
+| Var : nat -> Term
+| App : Term -> Term -> Term
+| Abs : nat -> Term -> Term.
+
+Fixpoint t_subst substin substout body :=
+  match body with
+  | Var i =>
+    if Nat.eqb i substout then substin else Var i
+  | App t u => App (t_subst substin substout t) (t_subst substin substout u)
+  | Abs n t => 
+    if Nat.eqb n substout then Abs n t 
+      else Abs n (t_subst substin substout t)
+  end. 
+
 Fixpoint t_step t : option Term :=
   match t with
   | App (Abs n t1) t2 => Some (t_subst t2 n t1)
@@ -87,15 +212,6 @@ Fixpoint t_step t : option Term :=
     end
   | _ => None
   end.
-
-Fixpoint HTunfold substin n body :=
-match body with
-| HVar i => HVar i
-| HApp t u => HApp (HTunfold substin n t) (HTunfold substin n u)
-| HAbs n' t => HAbs n' (HTunfold substin n t)
-| HAddr n' => 
-  if Nat.eqb n n' then substin else HAddr n'
-end. 
 
 Fixpoint term_to_hterm (t : Term) : HTerm :=
   match t with
@@ -149,24 +265,74 @@ Proof.
   - discriminate.
 Qed.      
 
-
-Global Instance HTerm_eq_dec : 
-  EqDecision HTerm.
-Proof.
-  unfold EqDecision. intros. unfold Decision.
-  revert x. revert y. 
-  induction y; induction x; try (right; congruence).
-  - destruct (PeanoNat.Nat.eq_dec n n0); [left|right]; congruence.
-  - specialize (IHy1 x1). specialize (IHy2 x2). 
-    destruct IHy1; destruct IHy2; try (right; congruence).
-    left. congruence.
-  - specialize (IHy x).
-    destruct (PeanoNat.Nat.eq_dec n n0); [|right]; try congruence.
-    subst.
-    destruct IHy; [left | right]; try congruence.
-  - destruct (PeanoNat.Nat.eq_dec n n0); [left|right]; congruence.
+Lemma hterm_to_term_some_clean : 
+  forall t t', 
+    hterm_to_term t = Some t' ->
+    (forall n, n ∉ addrs t).
+Proof. 
+  induction t; pose proof True as H; intros; simpl; unfold not; intros.
+  - set_solver.
+  - simpl in H0.   
+    destruct (hterm_to_term t1) eqn:t1eq; try discriminate.
+    destruct (hterm_to_term t2) eqn:t2eq; try discriminate.
+    specialize (IHt1 _ eq_refl n).
+    specialize (IHt2 _ eq_refl n).
+    set_solver.
+  - simpl in H0. destruct (hterm_to_term t) eqn:teq; try discriminate.
+    specialize (IHt _ eq_refl n0). set_solver.
+  - simpl in H0. discriminate.
 Qed. 
 
+
+Lemma to_term_clean_term : 
+  forall t, 
+    (forall n, n ∉ addrs t) ->
+    exists t', hterm_to_term t = Some t'.
+Proof. 
+  induction t; intros H.
+  - simpl in H. simpl. eexists; reflexivity.
+  - simpl in *.
+    specialize (IHt1 ltac:(intros; specialize (H n); set_solver)).
+    specialize (IHt2 ltac:(intros; specialize (H n); set_solver)).
+    destruct IHt1 as (?, IHt1); destruct IHt2 as (?, IHt2).
+    rewrite IHt1; rewrite IHt2.
+    eexists; reflexivity.
+  - simpl in *.  
+    specialize (IHt H).
+    destruct IHt as (?, IHt).
+    rewrite IHt.
+    eexists; reflexivity.
+  - simpl in H. specialize (H n). set_solver.
+Qed.    
+
+Lemma hterm_to_term_subst_comm :
+  forall t2 t1 t1' t2' n, 
+    hterm_to_term t1 = Some t1' ->
+    hterm_to_term t2 = Some t2' ->
+    hterm_to_term (subst t1 n t2) = Some (t_subst t1' n t2').
+Proof.
+  induction t2; intros t1 t1' t2' n' H H0; try discriminate. 
+  - simpl in *. inversion H0; subst. unfold t_subst.
+    destruct (n =? n') eqn:neq; try assumption.
+  - simpl in *.   
+    destruct (hterm_to_term t2_1) eqn:t2_1eq; try discriminate.
+    destruct (hterm_to_term t2_2) eqn:t2_2eq; try discriminate. 
+    inversion H0; subst.
+    rewrite (IHt2_1 t1 t1' t n' H eq_refl).
+    rewrite (IHt2_2 t1 t1' t0 n' H eq_refl).
+    simpl. reflexivity.
+  - simpl in *.    
+    destruct (hterm_to_term t2) eqn:t2eq; try discriminate.
+    inversion H0; subst. simpl.    
+    destruct (n =? n') eqn:neq; try congruence; [simpl; rewrite t2eq; reflexivity|]. 
+    simpl. 
+    rewrite (IHt2 t1 t1' t n' H eq_refl).
+    reflexivity.
+Qed.   
+
+End Terms. 
+
+Section Heaps. 
 
 Lemma wf_dec (H : gmap nat (HTerm * nat)) : 
   forall nxt, 
@@ -266,17 +432,12 @@ Proof.
     + lia.
 Qed.
 
-
-
 Definition insert_heap (Hp : Heap) t n :=
   {|
     H := insert (nxt Hp) (t, n) (H Hp); 
     nxt := S (nxt Hp);
     wf := insert_inc_next Hp t n
   |}.
-
-
-
 
 Lemma empty_heap_wf : 
   Squash (forall n, 0 <= n -> ((∅ : gmap nat (HTerm * nat))) !! n  = None).
@@ -359,8 +520,6 @@ match (nxt Hp) as y return ((nxt Hp) = y) -> Heap with
       wf := (delete_top_wf Hp n heq (wf Hp))
     |}
 end eq_refl. 
-
-  
 
 Lemma all_heaps_constructible :
   forall Hp, 
@@ -463,44 +622,42 @@ Proof.
       lia.
 Qed. 
 
+Lemma elem_dom_heap_wf : 
+  forall Hp n, 
+    n ∈ dom_heap Hp ->
+    n < nxt Hp. 
+Proof. 
+  intros. unfold dom_heap in H0. destruct Hp. simpl in *.
+  pose proof (unsquash (wf_dec _ _ ) wf0). 
+  pose proof elem_of_dom H1 n.
+  destruct H3; clear H4.
+  specialize (H3 H0). unfold is_Some in H3.
+  destruct (Nat.le_dec nxt0 n ).
+  + specialize (H2 n l).
+    destruct H3. congruence.
+  + lia.
+Qed.     
+
+
+Lemma insert_heap_mono : 
+  forall n n' Hp t t',
+    lookup_heap Hp n = Some t ->
+    lookup_heap (insert_heap Hp t' n') n = Some t.
+Proof.
+  intros.
+  destruct Hp; simpl. unfold lookup_heap in *. simpl in *.
+  pose proof unsquash (wf_dec _ _) wf0.
+  rewrite lookup_insert_ne; try eassumption.
+  unfold not. intros.
+  specialize (H2 n ltac:(lia)).
+  destruct (H1 !! n); simpl in H0; try congruence. 
+Qed.  
+
+End Heaps. 
+
+Section Configurations. 
+
 Definition configuration := (HTerm * Heap * nat)%type. 
-
-(* Search  *)
-
-Fixpoint ast_size t : nat :=
-  match t with
-  | HVar _ => 1
-  | HApp t1 t2 => 1 + ast_size t1 + ast_size t2
-  | HAbs _ t => 1 + ast_size t
-  | HAddr _ => 1
-  end.
-
-Fixpoint vars t : gset nat :=
-match t with
-  | HVar n => union {[n]} ∅
-  | HApp t1 t2 => union (vars t1) (vars t2)
-  | HAbs n t => union {[n]} (vars t)
-  | HAddr _ => ∅
-  end.
-
-Fixpoint addrs t : gset nat :=
-match t with
-  | HVar n => ∅
-  | HApp t1 t2 => union (addrs t1) (addrs t2)
-  | HAbs n t => (addrs t)
-  | HAddr n => union {[n]} ∅
-  end.
-
-Fixpoint parameterized_size_hterm t n : nat :=
-  match t with
-  | HVar _ => Nat.log2_up n
-  | HApp t1 t2 => 1 + parameterized_size_hterm t1 n + parameterized_size_hterm t2 n
-  | HAbs _ t => 1 + parameterized_size_hterm t n
-  | HAddr n => Nat.log2_up n
-  end.
-
-
-
 
 Definition heap_dag (Hp : Heap) : Prop :=
   forall n t,
@@ -534,83 +691,6 @@ Definition valid_config (config : configuration) : Prop :=
   heap_dag (Hp) /\
   heap_missless (Hp) /\
   term_valid_heap t Hp.
-
-
-(* subterm t1 t2 = t1 is a subterm of t2 *)
-Inductive Subterm : HTerm -> HTerm -> Prop :=
-| HAppSTL :
-  forall t1 t2 t_sub, 
-    Subterm t_sub t1 ->
-    Subterm t_sub (HApp t1 t2)
-| HAppSTR : 
-  forall t1 t2 t_sub, 
-    Subterm t_sub t2 ->
-    Subterm t_sub (HApp t1 t2)
-| HAbsST : 
-  forall n t t_sub, 
-    Subterm t_sub t ->
-    Subterm t_sub (HAbs n t)
-| HReflST : 
-  forall t, 
-    Subterm t t. 
-
-      (* | HCHole : EHContext (* hole *)
-  | AbsHCon : EHContext -> HTerm -> EHContext (* hole in caller *)
-  | ArgHCon : HTerm -> EHContext -> EHContext (* hole in arg *)
-  | LamHCon : nat -> EHContext -> EHContext. hole lambda body *)
-
-
-Lemma subst_addr_subset : 
-  forall t1 n t2, 
-    forall n', 
-      elem_of n' (addrs (subst t2 n t1)) ->
-      elem_of n' (addrs (HApp (HAbs n t1) t2)). 
-Proof.
-  induction t1.
-  - simpl. intros. destruct (n =? n0) eqn:neq.
-    + rewrite elem_of_union. right. eassumption. 
-    + simpl in H0. rewrite elem_of_empty in H0. contradiction.
-  - intros. simpl in *.
-    specialize (IHt1_1 n t2 n').
-    specialize (IHt1_2 n t2 n').
-    rewrite elem_of_union in H0.
-    destruct H0.
-    + specialize (IHt1_1 H0).
-      rewrite elem_of_union in IHt1_1.
-      destruct IHt1_1.
-      * eapply elem_of_union. left. eapply elem_of_union. left; assumption.
-      * eapply elem_of_union. right; assumption.
-    + specialize (IHt1_2 H0).
-      rewrite elem_of_union in IHt1_2.
-      destruct IHt1_2.
-      * eapply elem_of_union. left. eapply elem_of_union. right. assumption.
-      * eapply elem_of_union. right. assumption.
-  - intros. simpl in *. destruct (n =? n0) eqn:neq.
-    + simpl in H0.  
-      eapply elem_of_union. left. assumption.
-    + simpl in H0. 
-      eapply IHt1; eassumption.
-  - intros. simpl in *. eapply elem_of_union. left. assumption.
-Qed. 
-
-Lemma subterm_dom_subset : 
-  forall t t', 
-    Subterm t' t ->
-    subseteq (addrs t') (addrs t). 
-Proof. 
-  induction t; intros. 
-  - inversion H0; subst. 
-    simpl in *.  set_solver. 
-  - inversion H0; subst. 
-    + simpl.  specialize (IHt1 _ H3).
-      set_solver. 
-    + simpl in *. specialize (IHt2 _ H3).
-      set_solver. 
-    + set_solver. 
-  - simpl in *. inversion H0; subst; simpl;[ eapply IHt; try eassumption|].
-    set_solver. 
-  - inversion H0; subst. set_solver. 
-Qed.  
 
 Lemma subset_term_valid_heap :
   forall t t' Hp,
@@ -649,36 +729,46 @@ Proof.
     eapply H1; eassumption.
 Qed.  
 
-Lemma elem_dom_heap_wf : 
-  forall Hp n, 
-    n ∈ dom_heap Hp ->
-    n < nxt Hp. 
-Proof. 
-  intros. unfold dom_heap in H0. destruct Hp. simpl in *.
-  pose proof (unsquash (wf_dec _ _ ) wf0). 
-  pose proof elem_of_dom H1 n.
-  destruct H3; clear H4.
-  specialize (H3 H0). unfold is_Some in H3.
-  destruct (Nat.le_dec nxt0 n ).
-  + specialize (H2 n l).
-    destruct H3. congruence.
-  + lia.
-Qed.     
-
-
-Lemma insert_heap_mono : 
-  forall n n' Hp t t',
-    lookup_heap Hp n = Some t ->
-    lookup_heap (insert_heap Hp t' n') n = Some t.
+Lemma valid_config_app :  
+  forall t1 t2 Hp v_size, 
+    valid_config (HApp t1 t2, Hp, v_size) ->
+    valid_config (t1, Hp, v_size) /\ valid_config (t2, Hp, v_size).
 Proof.
-  intros.
-  destruct Hp; simpl. unfold lookup_heap in *. simpl in *.
-  pose proof unsquash (wf_dec _ _) wf0.
-  rewrite lookup_insert_ne; try eassumption.
-  unfold not. intros.
-  specialize (H2 n ltac:(lia)).
-  destruct (H1 !! n); simpl in H0; try congruence. 
-Qed.  
+  intros t1 t2 Hp v_size H0. 
+  destruct H0 as (dag, (full, vld)).
+  split; split; try split; try tauto.
+  - unfold term_valid_heap. intros.
+    specialize (vld n).
+    simpl in vld.
+    eapply vld; set_solver.
+  - unfold term_valid_heap. intros.
+    specialize (vld n).
+    simpl in vld.
+    eapply vld; set_solver.
+Qed. 
+
+Lemma valid_config_abs :  
+  forall n t Hp v_size, 
+    valid_config (HAbs n t, Hp, v_size) ->
+    valid_config (t, Hp, v_size).
+Proof.
+  intros n t Hp v_size H0. 
+  destruct H0 as (dag, (full, vld)).
+  split; try split; try tauto.
+Qed. 
+
+End Configurations. 
+
+Section Unfolding. 
+
+Fixpoint HTunfold substin n body :=
+match body with
+| HVar i => HVar i
+| HApp t u => HApp (HTunfold substin n t) (HTunfold substin n u)
+| HAbs n' t => HAbs n' (HTunfold substin n t)
+| HAddr n' => 
+  if Nat.eqb n n' then substin else HAddr n'
+end. 
 
 
 Lemma HTunfold_not_in :
@@ -912,10 +1002,6 @@ Proof.
   destruct vld. congruence.
 Qed. 
 
-(* (subst (HAddr (nxt Hp)) n t1, insert_heap Hp t2, v_size) *)
-
-
-
 Lemma HTunfold_no_instance : 
 forall t n t', 
   n ∉ addrs t' ->
@@ -975,8 +1061,6 @@ Proof.
     Unshelve. 
     apply 0.
 Qed.         
-       
-
 
 Lemma HT_unfold_concrete_addr : 
   forall Hp n t v_size, 
@@ -1020,23 +1104,6 @@ Proof.
   intros. unfold HT_unfold_concrete. eapply HT_unfold_abstract_app.
 Qed.  
 
-Fixpoint HT_gc_abstract n t acc : Heap :=
-  match n with
-  | 0 => 
-    match lookup_heap acc 0 with
-    | Some t' => if HTerm_eq_dec (HTunfold t' 0 t) t then del_heap acc 0 else acc
-    | None => acc
-    end
-  | S n' => 
-    match lookup_heap acc (S n') with
-    | Some t' => if HTerm_eq_dec (HTunfold t' (S n') t) t then HT_gc_abstract n' (HTunfold t' (S n') t) (del_heap acc (S n')) else HT_gc_abstract n' (HTunfold t' (S n') t) acc
-    | None => HT_gc_abstract n' t acc
-    end
-  end.
-
-Definition HT_gc_concrete t acc : Heap := HT_gc_abstract (nxt acc) t acc.
-
-
 Lemma HT_unfold_abstract_domain : 
   forall n Hp Hp', 
     (forall n', n' <= n -> lookup_heap Hp n' = lookup_heap Hp' n') ->
@@ -1050,65 +1117,6 @@ Proof.
   - simpl. pose proof (H (S n) ltac:(lia)) as H'.
     rewrite H'. destruct (lookup_heap Hp' (S n)); eapply IHn; intros; eapply H; try lia.
 Qed.   
-
-Lemma hterm_to_term_some_clean : 
-  forall t t', 
-    hterm_to_term t = Some t' ->
-    (forall n, n ∉ addrs t).
-Proof. 
-  induction t; intros; simpl; unfold not; intros.
-  - set_solver.
-  - simpl in H0.   
-    destruct (hterm_to_term t1) eqn:t1eq; try discriminate.
-    destruct (hterm_to_term t2) eqn:t2eq; try discriminate.
-    specialize (IHt1 _ eq_refl n).
-    specialize (IHt2 _ eq_refl n).
-    set_solver.
-  - simpl in H0. destruct (hterm_to_term t) eqn:teq; try discriminate.
-    specialize (IHt _ eq_refl n0). set_solver.
-  - simpl in H0. discriminate.
-Qed. 
-
-(* Lemma heap_dag_entails_unfold_mono :  
-  forall n t Hp, 
-    heap_dag Hp ->
-    (forall n0, not (elem_of n0 (addrs (HT_unfold_abstract n Hp t)))) ->
-    forall n', elem_of n' (addrs t) -> n' <= n.
-Proof.
-  induction n. 
-  - induction t;  
-    intros Hp H0 H1 n' H2.
-    + simpl in H2; set_solver. 
-    + simpl in H2. eapply elem_of_union in H2.
-      destruct H2; [eapply IHt1|eapply IHt2]; try eassumption.
-      rewrite HT_unfold_abstract_app in H1.
-      admit. admit. 
-    + admit.
-    + simpl in *. destruct (lookup_heap Hp 0) eqn:lkup; simpl in *.
-      admit. admit.
-  - intros. simpl in H1. destruct (lookup_heap Hp (S n)) eqn:lkup.
-    + specialize (IHn (HTunfold h (S n) t) Hp H0 H1).
-      destruct (PeanoNat.Nat.eq_dec (S n) n'); try lia. 
-      Search HT_unfold_abstract. 
-
-
-
-  induction t; intros Hp' H n' H0 n0 H1.
-  - simpl in H1. set_solver.
-  - admit.
-  - admit.
-  - simpl in H1. assert (n0 = n) by set_solver; subst.
-    clear H1.
-    generalize dependent Hp'. 
-    generalize dependent n. induction n'.
-    + simpl; intros n Hp' H0 H1.
-      destruct (lookup_heap Hp' 0); [| simpl in H1; set_solver].
-      destruct n; simpl in H1; try lia.
-      specialize (H1 (S n)); set_solver.
-    + intros. simpl in *.
-      destruct (lookup_heap Hp' (S n')) eqn:lkup. 
-      * 
-      * specialize (IHn' n Hp' H0 H1). lia.   *)
 
 Lemma different_addr_unfold_untouched : 
   forall t n n', 
@@ -1190,152 +1198,6 @@ Proof.
     rewrite aux in *. simpl in H0; discriminate.  
 Qed.   
 
-Lemma HT_gc_abstract_out_of_domain : 
-  forall n t Hp, 
-    forall n', 
-      n < n' -> 
-    lookup_heap (HT_gc_abstract n t Hp) n' = lookup_heap Hp n'. 
-Proof.  
-  induction n; intros t Hp n' H.
-  - simpl. destruct (lookup_heap Hp 0) eqn:lkup.
-    + destruct (HTerm_eq_dec (HTunfold h 0 t) t); try reflexivity.
-      unfold lookup_heap. unfold del_heap. simpl. rewrite lookup_delete_ne; try lia.
-      reflexivity.
-    + reflexivity.
-  - simpl. destruct (lookup_heap Hp (S n)).
-    + destruct (HTerm_eq_dec (HTunfold h (S n) t) t).
-      2:{ rewrite IHn; try lia. reflexivity.  }
-      assert (lookup_heap Hp n' = lookup_heap (del_heap Hp (S n)) n').
-      { unfold lookup_heap, del_heap. simpl. rewrite lookup_delete_ne; try lia. reflexivity. } 
-      rewrite H0. apply IHn.  
-      lia.
-    + apply IHn. lia.   
-Qed.   
-
-
-Lemma gc_preserves_None : 
-  forall n n' t Hp,
-  lookup_heap Hp n' = None ->
-  lookup_heap (HT_gc_abstract n t Hp) n' = None.
-Proof.
-  induction n; intros.
-  - simpl. destruct (lookup_heap Hp 0) eqn:lkup; try assumption.
-    destruct (HTerm_eq_dec (HTunfold h 0 t) t); try assumption.
-    unfold del_heap. unfold lookup_heap. simpl.
-    destruct (PeanoNat.Nat.eq_dec n' 0); subst.
-    + rewrite lookup_delete_eq. simpl. reflexivity.
-    + rewrite lookup_delete_ne; try congruence.
-      apply H0.
-  - simpl. destruct (lookup_heap Hp (S n)) eqn:lkup.
-    + destruct (HTerm_eq_dec (HTunfold h (S n) t) t) eqn:teq.
-      * rewrite e. eapply IHn. destruct (PeanoNat.Nat.eq_dec (S n) (n')); subst.
-        -- unfold lookup_heap. unfold del_heap. simpl. rewrite lookup_delete_eq.
-          simpl. reflexivity.
-        -- unfold lookup_heap. unfold del_heap. simpl. rewrite lookup_delete_ne; try congruence. apply H0.
-      * apply IHn. assumption.    
-    + apply IHn; try eassumption.
-Qed.           
-
-
-Lemma unfold_gc_noop : 
-  forall n t Hp,
-    HT_unfold_abstract n Hp t = HT_unfold_abstract n (HT_gc_abstract n t Hp) t.
-Proof.
-  induction n; intros t Hp.
-  - simpl in *. destruct (lookup_heap Hp 0) eqn:lkup; try congruence.
-    + destruct (HTerm_eq_dec (HTunfold h 0 t) t); simpl.
-      * unfold lookup_heap. unfold del_heap. simpl.
-        rewrite lookup_delete_eq. simpl. assumption.
-      * rewrite lkup. reflexivity.
-    + rewrite lkup; reflexivity.
-  - simpl. destruct (lookup_heap Hp (S n)) eqn:lkup. 
-    + destruct (HTerm_eq_dec (HTunfold h (S n) t) t).
-      * rewrite e.
-        pose proof HT_unfold_abstract_domain n Hp ((del_heap Hp (S n))).
-        rewrite H0 at 1.
-        2:{ intros. unfold lookup_heap. unfold del_heap. simpl. rewrite lookup_delete_ne; try lia. reflexivity. }
-        pose proof gc_preserves_None n (S n) t (del_heap Hp (S n)) as H1.
-        unfold lookup_heap, del_heap in H1. simpl in H1.
-        rewrite lookup_delete_eq in H1. simpl in H1.
-        specialize (H1 eq_refl).
-        unfold lookup_heap. unfold del_heap. rewrite H1. eapply IHn.
-      * pose proof HT_gc_abstract_out_of_domain n (HTunfold h (S n) t) Hp (S n) ltac:(lia).
-        rewrite H0. rewrite lkup. eapply IHn.    
-    + rewrite HT_gc_abstract_out_of_domain; try lia.
-      rewrite lkup. eapply IHn.
-Qed.     
-
-Lemma gc_preserves_nxt :  
-  forall n t Hp, 
-    nxt Hp = nxt (HT_gc_abstract n t Hp).
-Proof.
-  induction n; intros t Hp.
-  - simpl. destruct (lookup_heap Hp 0); simpl; try reflexivity.
-    destruct (HTerm_eq_dec (HTunfold h 0 t) t); try reflexivity.
-  - simpl. destruct (lookup_heap Hp (S n)); simpl; try (eapply IHn; eauto).
-    destruct (HTerm_eq_dec (HTunfold h (S n) t) t); simpl; try (eapply IHn; eauto).
-    assert (nxt Hp = nxt (del_heap Hp (S n))) by (unfold del_heap; simpl; reflexivity).
-    rewrite H0. eapply IHn.    
-Qed.   
- 
-Lemma unfold_gc_conctere_noop : 
-  forall t Hp, 
-    HT_unfold_concrete Hp t = HT_unfold_concrete (HT_gc_concrete t Hp) t.
-Proof.
-  intros. unfold HT_unfold_concrete. unfold HT_gc_concrete.
-  rewrite <- gc_preserves_nxt.  
-  eapply unfold_gc_noop.
-Qed.    
-
-Lemma valid_config_app :  
-  forall t1 t2 Hp v_size, 
-    valid_config (HApp t1 t2, Hp, v_size) ->
-    valid_config (t1, Hp, v_size) /\ valid_config (t2, Hp, v_size).
-Proof.
-  intros t1 t2 Hp v_size H0. 
-  destruct H0 as (dag, (full, vld)).
-  split; split; try split; try tauto.
-  - unfold term_valid_heap. intros.
-    specialize (vld n).
-    simpl in vld.
-    eapply vld; set_solver.
-  - unfold term_valid_heap. intros.
-    specialize (vld n).
-    simpl in vld.
-    eapply vld; set_solver.
-Qed. 
-
-Lemma valid_config_abs :  
-  forall n t Hp v_size, 
-    valid_config (HAbs n t, Hp, v_size) ->
-    valid_config (t, Hp, v_size).
-Proof.
-  intros n t Hp v_size H0. 
-  destruct H0 as (dag, (full, vld)).
-  split; try split; try tauto.
-Qed. 
-
-Lemma to_term_clean_term : 
-  forall t, 
-    (forall n, n ∉ addrs t) ->
-    exists t', hterm_to_term t = Some t'.
-Proof. 
-  induction t; intros H.
-  - simpl in H. simpl. eexists; reflexivity.
-  - simpl in *.
-    specialize (IHt1 ltac:(intros; specialize (H n); set_solver)).
-    specialize (IHt2 ltac:(intros; specialize (H n); set_solver)).
-    destruct IHt1 as (?, IHt1); destruct IHt2 as (?, IHt2).
-    rewrite IHt1; rewrite IHt2.
-    eexists; reflexivity.
-  - simpl in *.  
-    specialize (IHt H).
-    destruct IHt as (?, IHt).
-    rewrite IHt.
-    eexists; reflexivity.
-  - simpl in H. specialize (H n). set_solver.
-Qed.    
-
 Lemma unfold_to_term : 
   forall t Hp v_size, 
     valid_config (t, Hp, v_size) ->
@@ -1346,31 +1208,6 @@ Proof.
   eapply to_term_clean_term.
   eapply HT_unfold_concrete_clean. eassumption.     
 Qed. 
-
-Lemma hterm_to_term_subst_comm :
-  forall t2 t1 t1' t2' n, 
-    hterm_to_term t1 = Some t1' ->
-    hterm_to_term t2 = Some t2' ->
-    hterm_to_term (subst t1 n t2) = Some (t_subst t1' n t2').
-Proof.
-  induction t2; intros t1 t1' t2' n' H H0; try discriminate. 
-  - simpl in *. inversion H0; subst. unfold t_subst.
-    destruct (n =? n') eqn:neq; try assumption.
-  - simpl in *.   
-    destruct (hterm_to_term t2_1) eqn:t2_1eq; try discriminate.
-    destruct (hterm_to_term t2_2) eqn:t2_2eq; try discriminate. 
-    inversion H0; subst.
-    rewrite (IHt2_1 t1 t1' t n' H eq_refl).
-    rewrite (IHt2_2 t1 t1' t0 n' H eq_refl).
-    simpl. reflexivity.
-  - simpl in *.    
-    destruct (hterm_to_term t2) eqn:t2eq; try discriminate.
-    inversion H0; subst. simpl.    
-    destruct (n =? n') eqn:neq; try congruence; [simpl; rewrite t2eq; reflexivity|]. 
-    simpl. 
-    rewrite (IHt2 t1 t1' t n' H eq_refl).
-    reflexivity.
-Qed.   
 
 Lemma HTunfold_subst_comm : 
   forall t1 h n t2 n', 
@@ -1469,3 +1306,122 @@ Proof.
       eapply IHn; try eassumption.  
     + eapply IHn; try eassumption.  
 Qed. 
+
+End Unfolding. 
+
+Section GC. 
+
+Fixpoint HT_gc_abstract n t acc : Heap :=
+  match n with
+  | 0 => 
+    match lookup_heap acc 0 with
+    | Some t' => if HTerm_eq_dec (HTunfold t' 0 t) t then del_heap acc 0 else acc
+    | None => acc
+    end
+  | S n' => 
+    match lookup_heap acc (S n') with
+    | Some t' => if HTerm_eq_dec (HTunfold t' (S n') t) t then HT_gc_abstract n' (HTunfold t' (S n') t) (del_heap acc (S n')) else HT_gc_abstract n' (HTunfold t' (S n') t) acc
+    | None => HT_gc_abstract n' t acc
+    end
+  end.
+
+Definition HT_gc_concrete t acc : Heap := HT_gc_abstract (nxt acc) t acc.
+
+Lemma HT_gc_abstract_out_of_domain : 
+  forall n t Hp, 
+    forall n', 
+      n < n' -> 
+    lookup_heap (HT_gc_abstract n t Hp) n' = lookup_heap Hp n'. 
+Proof.  
+  induction n; intros t Hp n' H.
+  - simpl. destruct (lookup_heap Hp 0) eqn:lkup.
+    + destruct (HTerm_eq_dec (HTunfold h 0 t) t); try reflexivity.
+      unfold lookup_heap. unfold del_heap. simpl. rewrite lookup_delete_ne; try lia.
+      reflexivity.
+    + reflexivity.
+  - simpl. destruct (lookup_heap Hp (S n)).
+    + destruct (HTerm_eq_dec (HTunfold h (S n) t) t).
+      2:{ rewrite IHn; try lia. reflexivity.  }
+      assert (lookup_heap Hp n' = lookup_heap (del_heap Hp (S n)) n').
+      { unfold lookup_heap, del_heap. simpl. rewrite lookup_delete_ne; try lia. reflexivity. } 
+      rewrite H0. apply IHn.  
+      lia.
+    + apply IHn. lia.   
+Qed.   
+
+
+Lemma gc_preserves_None : 
+  forall n n' t Hp,
+  lookup_heap Hp n' = None ->
+  lookup_heap (HT_gc_abstract n t Hp) n' = None.
+Proof.
+  induction n; intros.
+  - simpl. destruct (lookup_heap Hp 0) eqn:lkup; try assumption.
+    destruct (HTerm_eq_dec (HTunfold h 0 t) t); try assumption.
+    unfold del_heap. unfold lookup_heap. simpl.
+    destruct (PeanoNat.Nat.eq_dec n' 0); subst.
+    + rewrite lookup_delete_eq. simpl. reflexivity.
+    + rewrite lookup_delete_ne; try congruence.
+      apply H0.
+  - simpl. destruct (lookup_heap Hp (S n)) eqn:lkup.
+    + destruct (HTerm_eq_dec (HTunfold h (S n) t) t) eqn:teq.
+      * rewrite e. eapply IHn. destruct (PeanoNat.Nat.eq_dec (S n) (n')); subst.
+        -- unfold lookup_heap. unfold del_heap. simpl. rewrite lookup_delete_eq.
+          simpl. reflexivity.
+        -- unfold lookup_heap. unfold del_heap. simpl. rewrite lookup_delete_ne; try congruence. apply H0.
+      * apply IHn. assumption.    
+    + apply IHn; try eassumption.
+Qed.           
+
+
+Lemma unfold_gc_noop : 
+  forall n t Hp,
+    HT_unfold_abstract n Hp t = HT_unfold_abstract n (HT_gc_abstract n t Hp) t.
+Proof.
+  induction n; intros t Hp.
+  - simpl in *. destruct (lookup_heap Hp 0) eqn:lkup; try congruence.
+    + destruct (HTerm_eq_dec (HTunfold h 0 t) t); simpl.
+      * unfold lookup_heap. unfold del_heap. simpl.
+        rewrite lookup_delete_eq. simpl. assumption.
+      * rewrite lkup. reflexivity.
+    + rewrite lkup; reflexivity.
+  - simpl. destruct (lookup_heap Hp (S n)) eqn:lkup. 
+    + destruct (HTerm_eq_dec (HTunfold h (S n) t) t).
+      * rewrite e.
+        pose proof HT_unfold_abstract_domain n Hp ((del_heap Hp (S n))).
+        rewrite H0 at 1.
+        2:{ intros. unfold lookup_heap. unfold del_heap. simpl. rewrite lookup_delete_ne; try lia. reflexivity. }
+        pose proof gc_preserves_None n (S n) t (del_heap Hp (S n)) as H1.
+        unfold lookup_heap, del_heap in H1. simpl in H1.
+        rewrite lookup_delete_eq in H1. simpl in H1.
+        specialize (H1 eq_refl).
+        unfold lookup_heap. unfold del_heap. rewrite H1. eapply IHn.
+      * pose proof HT_gc_abstract_out_of_domain n (HTunfold h (S n) t) Hp (S n) ltac:(lia).
+        rewrite H0. rewrite lkup. eapply IHn.    
+    + rewrite HT_gc_abstract_out_of_domain; try lia.
+      rewrite lkup. eapply IHn.
+Qed.     
+
+Lemma gc_preserves_nxt :  
+  forall n t Hp, 
+    nxt Hp = nxt (HT_gc_abstract n t Hp).
+Proof.
+  induction n; intros t Hp.
+  - simpl. destruct (lookup_heap Hp 0); simpl; try reflexivity.
+    destruct (HTerm_eq_dec (HTunfold h 0 t) t); try reflexivity.
+  - simpl. destruct (lookup_heap Hp (S n)); simpl; try (eapply IHn; eauto).
+    destruct (HTerm_eq_dec (HTunfold h (S n) t) t); simpl; try (eapply IHn; eauto).
+    assert (nxt Hp = nxt (del_heap Hp (S n))) by (unfold del_heap; simpl; reflexivity).
+    rewrite H0. eapply IHn.    
+Qed.   
+ 
+Lemma unfold_gc_conctere_noop : 
+  forall t Hp, 
+    HT_unfold_concrete Hp t = HT_unfold_concrete (HT_gc_concrete t Hp) t.
+Proof.
+  intros. unfold HT_unfold_concrete. unfold HT_gc_concrete.
+  rewrite <- gc_preserves_nxt.  
+  eapply unfold_gc_noop.
+Qed.    
+
+End GC. 
