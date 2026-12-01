@@ -1311,9 +1311,59 @@ Proof.
     + eapply IHn; try eassumption.  
 Qed. 
 
+Lemma HTunfold_instance : 
+  forall t n Hp t', 
+    heap_dag Hp ->
+    elem_of n (addrs t) ->
+    lookup_heap Hp n = Some t' ->
+    HTunfold t' n t <> t.
+Proof. 
+  induction t. 
+  - intros n0 Hp t' H H0 lkup. 
+    simpl in H0. set_solver. 
+  - intros n Hp t' H H0 lkup. 
+    simpl in H0. simpl. unfold not. intros. 
+    inversion H1. 
+    eapply elem_of_union in H0. destruct H0. 
+    + eapply IHt1; try eassumption. 
+    + eapply IHt2; try eassumption. 
+  - intros n0 Hp t' H H0 lkup.
+    simpl in H0. simpl. unfold not. intros. inversion H1. 
+    eapply IHt; try eassumption. 
+  - intros n0 Hp t' H H0 lkup.
+    simpl in *. 
+    rewrite elem_of_union in H0; destruct H0; try set_solver. 
+    rewrite elem_of_singleton in H0. subst.
+    destruct (n =? n) eqn:neq; [|rewrite Nat.eqb_neq in neq; try lia].
+    clear neq.
+    unfold not; intros H0; destruct t'; try discriminate. 
+    specialize (H n _ lkup n0 ltac:(simpl; set_solver)).
+    inversion H0; lia. 
+Qed.  
+
 End Unfolding. 
 
 Section GC. 
+
+Search elem_of. 
+
+Fixpoint relevant_addresses_abstract n ads Hp :=
+  match n with
+  | 0 => 
+    if decide (elem_of 0 ads) then
+      match lookup_heap Hp 0 with
+      | Some t => union (addrs t) ads
+      | None => ads
+      end
+      else ads
+  | S n' =>
+    if decide (elem_of (S n') ads) then
+      match lookup_heap Hp (S n') with
+      | Some t => relevant_addresses_abstract n' (union ads (addrs t)) Hp
+      | None => relevant_addresses_abstract n' ads Hp
+      end
+      else relevant_addresses_abstract n' ads Hp
+  end. 
 
 Fixpoint HT_gc_abstract n t acc : Heap :=
   match n with
@@ -1417,15 +1467,61 @@ Proof.
     destruct (HTerm_eq_dec (HTunfold h (S n) t) t); simpl; try (eapply IHn; eauto).
     assert (nxt Hp = nxt (del_heap Hp (S n))) by (unfold del_heap; simpl; reflexivity).
     rewrite H0. eapply IHn.    
-Qed.   
+Qed. 
  
-Lemma unfold_gc_conctere_noop : 
+Lemma unfold_gc_concrete_noop : 
   forall t Hp, 
     HT_unfold_concrete Hp t = HT_unfold_concrete (HT_gc_concrete t Hp) t.
 Proof.
   intros. unfold HT_unfold_concrete. unfold HT_gc_concrete.
   rewrite <- gc_preserves_nxt.  
   eapply unfold_gc_noop.
-Qed.    
+Qed. 
+
+Lemma gc_relevant_addrs_stable : 
+  forall n n' t Hp, 
+    heap_dag Hp ->
+    elem_of n' (relevant_addresses_abstract n (addrs t) Hp) ->
+    lookup_heap Hp n' = lookup_heap (HT_gc_abstract n t Hp) n'.
+Proof. 
+  induction n.
+  - intros n' t Hp dag H. 
+    unfold relevant_addresses_abstract in H.  
+    unfold HT_gc_abstract. 
+    destruct (lookup_heap Hp 0) eqn:lkup; [| congruence]. 
+    destruct (decide (0 ∈ addrs t)) as [e|e].
+    + pose proof HTunfold_instance t 0 Hp h dag e lkup.
+      destruct (HTerm_eq_dec (HTunfold h 0 t) t); congruence.
+    + pose proof HTunfold_no_instance h 0 t e.
+      destruct (HTerm_eq_dec (HTunfold h 0 t) t) as [i|i]; try congruence.
+      clear i.
+      unfold lookup_heap, del_heap. destruct Hp; simpl.
+      rewrite lookup_delete_ne; [reflexivity|].      
+      unfold not. intros. subst. set_solver.
+  - intros n' t Hp H H0.
+    simpl. 
+    simpl in H0.
+    destruct (lookup_heap Hp (S n)) eqn:lkup;[|destruct (decide (S n ∈ addrs t)); eapply IHn; try eassumption].
+    destruct (decide (S n ∈ addrs t)) as [i|i].
+    + pose proof HTunfold_instance t _ _ _ H i lkup. 
+      destruct (HTerm_eq_dec (HTunfold h (S n) t) t) as [heq|heq]; try congruence.
+      clear heq.
+      specialize (IHn n' (HTunfold h (S n) t) Hp H).
+      destruct (Nat.eq_dec n' (S n)) as [seq|sneq]; [
+        subst; symmetry; eapply HT_gc_abstract_out_of_domain; try lia| ].    
+      eapply IHn. 
+      (* Follows from the fact that n' is either equal to S n or in the unfolding, and we know that it's not equal to S n by hypothesis *)
+      admit.
+    + pose proof HTunfold_no_instance h (S n) t i.
+      destruct (HTerm_eq_dec (HTunfold h (S n) t) t) as [heq|heq]; try congruence.
+      clear heq. 
+      specialize (IHn n' t Hp H H0).
+      rewrite IHn. rewrite H1.
+      (* follows from the dag condition *)
+      Search HT_gc_abstract.
+Admitted.       
+
+
+
 
 End GC. 

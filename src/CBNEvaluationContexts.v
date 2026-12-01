@@ -357,25 +357,3 @@ Proof.
     destruct (H3 !! n0); simpl in H2; try discriminate.
     exists p. reflexivity. 
 Qed.            
-
-
-(* Inductive HReduceTerm v_size : (HTerm * Heap) -> (HTerm * Heap) -> Prop :=
-  | HFullBeta : 
-    forall n t1 t2 Hp, 
-      parameterized_size_hterm t2 v_size <=? Nat.log2_up (card_dom_heap Hp) ->
-      HReduceTerm v_size ((HApp (HAbs n t1) t2),  Hp) (subst t2 n t1, Hp)
-  | HHeapBeta : 
-    forall n t1 t2 Hp, 
-      not (parameterized_size_hterm t2 v_size <=? Nat.log2_up (card_dom_heap Hp)) ->
-      HReduceTerm v_size ((HApp (HAbs n t1) t2),  Hp) (subst (HAddr (nxt Hp)) n t1, insert_heap Hp t2)
-  | HLookup : 
-    forall n Hp t,
-      lookup_heap Hp n = Some t ->
-      HReduceTerm v_size (HAddr n, Hp) (t, Hp).  *)
-
-
-(* Inductive HConfigurationStep : configuration -> configuration -> Prop :=
-  | CBNFullBeta : 
-    forall t H, 
-
-    HConfigurationStep  *)
