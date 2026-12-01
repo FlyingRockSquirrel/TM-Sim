@@ -38,7 +38,7 @@ Proof.
         rewrite IHt1. simpl.
         simpl in ctxt1.
         rewrite ctxt1. rewrite redt. reflexivity.
-      * destruct t1; simpl in ctxt1; try discriminate; try (simpl; reflexivity); [| simpl; destruct (parameterized_size_hterm t2 v_size <=? Nat.log2_up (card_dom_heap Hp)); try reflexivity].
+      * destruct t1; simpl in ctxt1; try discriminate; try (simpl; reflexivity); [| simpl; destruct (parameterized_size_hterm t2 Hp v_size <=? Nat.log2_up (card_dom_heap Hp)); try reflexivity].
         rewrite IHt1. simpl. rewrite ctxt1. reflexivity.
   - simpl. reflexivity.
   - simpl. destruct (lookup_heap Hp n); reflexivity.

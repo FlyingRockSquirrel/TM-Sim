@@ -105,14 +105,6 @@ match t with
   | HAddr n => union {[n]} ∅
   end.
 
-Fixpoint parameterized_size_hterm t n : nat :=
-  match t with
-  | HVar _ => Nat.log2_up n
-  | HApp t1 t2 => 1 + parameterized_size_hterm t1 n + parameterized_size_hterm t2 n
-  | HAbs _ t => 1 + parameterized_size_hterm t n
-  | HAddr n => Nat.log2_up n
-  end.
-
 Inductive Subterm : HTerm -> HTerm -> Prop :=
 | HAppSTL :
   forall t1 t2 t_sub, 
@@ -756,6 +748,18 @@ Proof.
   destruct H0 as (dag, (full, vld)).
   split; try split; try tauto.
 Qed. 
+
+Fixpoint parameterized_size_hterm t Hp n : nat :=
+  match t with
+  | HVar _ => Nat.log2_up n
+  | HApp t1 t2 => 1 + parameterized_size_hterm t1 Hp n + parameterized_size_hterm t2 Hp n
+  | HAbs _ t => 1 + parameterized_size_hterm t Hp n
+  | HAddr n => 
+    match lookup_heap_full Hp n with
+    | Some (_, n') => n'
+    | None => 0
+    end
+  end.
 
 End Configurations. 
 

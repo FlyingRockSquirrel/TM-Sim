@@ -136,7 +136,7 @@ Qed.
 Definition reduce_term t v_size Hp : option (HTerm * Heap) :=
 match t with 
 | (HApp (HAbs n t1) t2) => 
-  if parameterized_size_hterm t2 v_size <=? Nat.log2_up (card_dom_heap Hp) 
+  if parameterized_size_hterm t2 Hp v_size <=? Nat.log2_up (card_dom_heap Hp) 
     then 
       Some (subst t2 n t1, Hp)
     else 
@@ -187,7 +187,7 @@ Proof.
     destruct (cbn_context t) eqn:ctxt. destruct p. 
     destruct h; simpl in H0; try discriminate.
     + destruct h1; simpl in H0; try discriminate.   
-      destruct (parameterized_size_hterm h2 v_size <=? Nat.log2_up (card_dom_heap Hp)) eqn:holder. 
+      destruct (parameterized_size_hterm h2 Hp v_size <=? Nat.log2_up (card_dom_heap Hp)) eqn:holder. 
       * specialize (IHn (fill_hole e (subst h2 n0 h1)) t' Hp Hp' v_size H0).
         lia.
       * specialize (IHn (fill_hole e (subst (HAddr (nxt Hp)) n0 h1)) t' (insert_heap Hp h2 ( Nat.log2_up (card_dom_heap Hp))) Hp' v_size H0).
@@ -233,7 +233,7 @@ Proof.
   induction t; intros Hp v_size t' Hp' eagle_eye H0 H1. 
   - simpl in H1. discriminate. 
   - simpl in H1.  destruct t1; simpl; try discriminate. 
-    destruct (parameterized_size_hterm t2 v_size <=? Nat.log2_up (card_dom_heap Hp)). 
+    destruct (parameterized_size_hterm t2 Hp v_size <=? Nat.log2_up (card_dom_heap Hp)). 
     + simpl in *. inversion H1; subst.
       unfold term_valid_heap in *. intros.
       eapply H0. eapply subst_addr_subset. assumption.
@@ -280,7 +280,7 @@ Proof.
   destruct t; intros Hp v_size t' Hp' H0 H1; pose proof True as H. 
   - intros. simpl in H1. discriminate.
   - intros. simpl in H1. destruct t1; try discriminate.
-    destruct (parameterized_size_hterm t2 v_size <=? Nat.log2_up(card_dom_heap Hp)) eqn:psize.
+    destruct (parameterized_size_hterm t2 Hp v_size <=? Nat.log2_up(card_dom_heap Hp)) eqn:psize.
     + inversion H1; subst.
       unfold valid_config in *. split; try split.
       * tauto. 

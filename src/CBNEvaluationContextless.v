@@ -3,7 +3,7 @@ From AbsMach Require Import AbstractMachine.
 Fixpoint cbn_contextless_step t Hp v_size :=
   match t with
   | HApp (HAbs n t1) t2 => 
-      if parameterized_size_hterm t2 v_size <=? Nat.log2_up (card_dom_heap Hp) 
+      if parameterized_size_hterm t2 Hp v_size <=? Nat.log2_up (card_dom_heap Hp) 
     then 
       Some (subst t2 n t1, Hp, v_size)
     else 
@@ -42,12 +42,12 @@ Fixpoint cbn_contextless_step t Hp v_size :=
 | CBN_step_fb : 
   forall n' t1' t2 Hp', 
     (* cbn_reduce_rel v_size t1 Hp (HAbs n' t1') Hp' -> *)
-    parameterized_size_hterm t2 v_size <= Nat.log2_up (card_dom_heap Hp') ->
+    parameterized_size_hterm t2 Hp' v_size <= Nat.log2_up (card_dom_heap Hp') ->
     cbn_reduce_rel v_size (HApp (HAbs n' t1') t2) Hp' (subst t2 n' t1') Hp'
 | CBN_step_hb : 
   forall n' t1' t2 Hp', 
     (* cbn_reduce_rel v_size t1 Hp (HAbs n' t1') Hp' -> *)
-    ~ (parameterized_size_hterm t2 v_size <= Nat.log2_up (card_dom_heap Hp')) ->
+    ~ (parameterized_size_hterm t2 Hp' v_size <= Nat.log2_up (card_dom_heap Hp')) ->
     cbn_reduce_rel v_size (HApp (HAbs n' t1') t2) Hp' (subst (HAddr (nxt Hp')) n' t1') (insert_heap Hp' t2 (Nat.log2_up (card_dom_heap Hp')))
 | CBN_step_ls : 
   forall n' Hp' t',
@@ -108,7 +108,7 @@ Inductive cbn_reduce_rel_fb (v_size : nat) : HTerm -> Heap -> HTerm -> Heap -> P
 | CBN_step_fb_fb : 
   forall n' t1' t2 Hp', 
     (* cbn_reduce_rel v_size t1 Hp (HAbs n' t1') Hp' -> *)
-    parameterized_size_hterm t2 v_size <= Nat.log2_up (card_dom_heap Hp') ->
+    parameterized_size_hterm t2 Hp' v_size <= Nat.log2_up (card_dom_heap Hp') ->
     cbn_reduce_rel_fb v_size (HApp (HAbs n' t1') t2) Hp' (subst t2 n' t1') Hp'.
 
 Lemma cbn_reduce_rel_fb_correct : 
@@ -129,7 +129,7 @@ Inductive cbn_reduce_rel_sb (v_size : nat) : HTerm -> Heap -> HTerm -> Heap -> P
 | CBN_step_sb_sb : 
   forall n' t1' t2 Hp', 
     (* cbn_reduce_rel v_size t1 Hp (HAbs n' t1') Hp' -> *)
-    ~parameterized_size_hterm t2 v_size <= Nat.log2_up (card_dom_heap Hp') ->
+    ~parameterized_size_hterm t2 Hp' v_size <= Nat.log2_up (card_dom_heap Hp') ->
     cbn_reduce_rel_sb v_size (HApp (HAbs n' t1') t2) Hp' (subst (HAddr (nxt Hp')) n' t1') (insert_heap Hp' t2 (Nat.log2_up (card_dom_heap Hp'))).
 
 Lemma cbn_reduce_rel_sb_correct : 
@@ -168,7 +168,7 @@ Proof.
       destruct p. destruct p.
       inversion H0; subst. 
       eapply IHt1; try eassumption.
-    + destruct (parameterized_size_hterm t2 v_size <=? Nat.log2_up(card_dom_heap Hp));inversion H0; subst; [eassumption|].
+    + destruct (parameterized_size_hterm t2 Hp v_size <=? Nat.log2_up(card_dom_heap Hp));inversion H0; subst; [eassumption|].
       inversion H0; subst. 
       eapply insert_heap_mono. assumption.
     + simpl in H0.   
@@ -192,7 +192,7 @@ Proof.
     + destruct (cbn_contextless_step (HApp t1_1 t1_2) Hp vsize) eqn:thing; try discriminate.
       destruct p. destruct p. inversion H0; subst.
       eapply IHt1. eapply thing.
-    + destruct (parameterized_size_hterm t2 vsize <=? Nat.log2_up (card_dom_heap Hp)); inversion H0; subst; congruence. 
+    + destruct (parameterized_size_hterm t2 Hp vsize <=? Nat.log2_up (card_dom_heap Hp)); inversion H0; subst; congruence. 
     + simpl in H0. destruct (lookup_heap Hp n); try discriminate; congruence.
   - simpl in H0; discriminate. 
   - simpl in H0. destruct (lookup_heap Hp n); congruence. 
@@ -212,7 +212,7 @@ Proof.
       inversion H0; subst. clear H0.  
       specialize (IHt1 _ _ _ _ stepeq).
       eapply CBN_step_left; assumption.
-    + destruct (parameterized_size_hterm t2 v_size <=? Nat.log2_up (card_dom_heap Hp)) eqn:szeq.
+    + destruct (parameterized_size_hterm t2 Hp v_size <=? Nat.log2_up (card_dom_heap Hp)) eqn:szeq.
       * inversion H0; subst.
         eapply CBN_step_fb.
         eapply Nat.leb_le.
@@ -275,7 +275,7 @@ Proof.
         specialize (H0 (x.1) ltac:(rewrite H5; reflexivity)).
         destruct (H4 !! n) eqn:teqq; simpl in *; try congruence. 
         exists p; reflexivity. 
-    + destruct (parameterized_size_hterm t2 v_size <=? Nat.log2_up (card_dom_heap Hp)). 
+    + destruct (parameterized_size_hterm t2 Hp v_size <=? Nat.log2_up (card_dom_heap Hp)). 
       * inversion H1; subst.
         destruct H0 as (dag, (full, vld)).
         split; try split; try assumption.
