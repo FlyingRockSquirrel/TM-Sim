@@ -1341,6 +1341,36 @@ Proof.
     inversion H0; lia. 
 Qed.  
 
+Lemma HTunfold_addrs_explicit :
+  forall t n h, 
+    n ∉ addrs h ->
+    n ∈ addrs t ->
+    addrs (HTunfold h n t) = (addrs t ∪ addrs h) ∖ {[n]}.
+Proof.
+  induction t; intros n0 h H7 H.
+  - simpl in *. set_solver.
+  - simpl in *.
+    rewrite elem_of_union in H.
+    destruct (decide (n0 ∈ addrs t1)) as [Ht1|Hnt1]; destruct (decide (n0 ∈ addrs t2)) as [Ht2|Hnt2]; try tauto.
+    + rewrite IHt1; try eassumption.
+      rewrite IHt2; try eassumption. 
+      set_solver.
+    + rewrite IHt1; try eassumption.
+      pose proof HTunfold_no_instance h _ _ Hnt2 as H0.
+      rewrite H0. set_solver.
+    + rewrite IHt2; try eassumption.
+      pose proof HTunfold_no_instance h _ _ Hnt1 as H0.
+      rewrite H0. set_solver.
+  - simpl in *. rewrite IHt; try eassumption.
+    reflexivity.
+  - simpl in *.
+    rewrite elem_of_union in H. destruct H; [| set_solver].
+    rewrite elem_of_singleton in H0.
+    subst. destruct (n =? n) eqn:neq; simpl; [eapply set_eq; intros x; split; intros H; try set_solver|rewrite Nat.eqb_neq in neq; congruence].
+Qed. 
+
+
+
 End Unfolding. 
 
 Section GC. 
@@ -1478,6 +1508,196 @@ Proof.
   eapply unfold_gc_noop.
 Qed. 
 
+Lemma relevant_addrs_upper_bound : 
+  forall n ads Hp n', 
+    heap_dag Hp ->
+    n' ∈ relevant_addresses_abstract n ads Hp ->
+    n' < n \/ n' ∈ ads.
+Proof. 
+  induction n; intros ads Hp n' dag H.
+  - simpl in *. destruct (decide (0 ∈ ads)) as [in0|out0].
+    + destruct (lookup_heap Hp 0) eqn:lkup.
+      * specialize (dag 0 _ lkup).
+        rewrite elem_of_union in H.
+        destruct H; [| right; assumption].
+        left. specialize (dag _ H0). lia.
+      * right; assumption.
+    + right; assumption.
+  - simpl in *.
+    destruct (decide (S n ∈ ads)) as [inn|outn].
+    + destruct (lookup_heap Hp (S n)) eqn:lkup.
+      * specialize (IHn _ _ _ dag H).
+        destruct IHn; [left; lia|].
+        rewrite elem_of_union in H0.
+        destruct H0; [right; assumption|].
+        left. specialize (dag (S n) _ lkup _ H0).
+        lia.
+      * specialize (IHn ads Hp n' dag H).
+        destruct IHn; [left; lia|right; assumption].
+    + specialize (IHn ads Hp n' dag H).
+      destruct IHn; [left; lia|right; assumption].
+Qed. 
+
+Lemma relevant_addrs_domain : 
+  forall n n' ads Hp, 
+    heap_dag Hp ->
+    n' ∈ ads ->
+    n < n' ->
+    forall n0, 
+      n0 ∈ (relevant_addresses_abstract n ads Hp) -> 
+      n0 ∈ (union (relevant_addresses_abstract n (ads ∖ {[ n' ]}) Hp) {[ n' ]}).
+Proof.
+  induction n; intros n' ads Hp H H0 H1 n0 H2.
+  - simpl in *.
+    destruct (lookup_heap Hp 0) eqn:lkup; 
+    destruct (decide (0 ∈ ads)) as [oeq|oeq]; 
+    destruct (decide (0 ∈ ads ∖ {[n']})) as [oeq'|oeq']; 
+    [ | | set_solver | | | | set_solver | ]. 
+    + do 2 rewrite elem_of_union.
+      rewrite elem_of_union in H2. destruct H2; [left; left; set_solver|].
+      destruct (Nat.eq_dec n0 n') as [neq|neq]; [subst; right; set_solver|].
+      left. right. set_solver.        
+    + rewrite elem_of_difference in oeq'.
+      unfold not in oeq'.
+      exfalso; eapply oeq'.
+      split; [apply oeq|].
+      intros H3. rewrite elem_of_singleton in H3. lia.
+    + rewrite elem_of_union.
+      destruct (Nat.eq_dec n0 n') as [neq|neq]; [subst; right; set_solver|].
+      left. rewrite elem_of_difference. split; try assumption.
+      rewrite elem_of_singleton. assumption.
+    + rewrite elem_of_union.
+      destruct (Nat.eq_dec n0 n') as [neq|neq]; [subst; right; set_solver|].
+      left. rewrite elem_of_difference. split; try assumption.
+      rewrite elem_of_singleton. assumption.
+    + rewrite elem_of_union.
+      destruct (Nat.eq_dec n0 n') as [neq|neq]; [subst; right; set_solver|].
+      left. rewrite elem_of_difference. split; try assumption.
+      rewrite elem_of_singleton. assumption.
+    + rewrite elem_of_union.
+      destruct (Nat.eq_dec n0 n') as [neq|neq]; [subst; right; set_solver|].
+      left. rewrite elem_of_difference. split; try assumption.
+      rewrite elem_of_singleton. assumption.
+  - simpl in *. 
+    destruct (lookup_heap Hp (S n)) eqn:lkup; 
+    destruct (decide ((S n) ∈ ads)) as [oeq|oeq]; 
+    destruct (decide ((S n) ∈ ads ∖ {[n']})) as [oeq'|oeq']; 
+    [ | | set_solver | | | | set_solver | ]. 
+    + assert ((ads ∖ {[n']} ∪ addrs h) = ((ads ∪ addrs h) ∖ {[n']} )) as commeq.
+      {
+        eapply set_eq. intros x; split; intros H3.
+        - rewrite elem_of_union in H3.
+          destruct H3.
+          + rewrite elem_of_difference in H3.
+            destruct H3 as (H3, H4).
+            rewrite elem_of_difference.
+            split; try eassumption.
+            rewrite elem_of_union; left; eassumption.
+          + rewrite elem_of_difference. split; [set_solver|].
+            unfold not; intros. rewrite elem_of_singleton in H4.
+            subst.
+            pose proof H (S n) _ lkup _ H3.
+            lia.
+        - rewrite elem_of_difference in H3.
+          destruct H3 as (H3, H4).
+          rewrite elem_of_union in H3; destruct H3; try set_solver.                   
+      }  
+      rewrite commeq. eapply IHn; try eassumption; try lia; try set_solver.
+    + exfalso. eapply oeq'. rewrite elem_of_difference. split; try assumption.
+      unfold not; rewrite elem_of_singleton; intros. lia.
+    + eapply IHn; try eassumption; try lia; try set_solver.
+    + eapply IHn; try eassumption; try lia; try set_solver.
+    + eapply IHn; try eassumption; try lia; try set_solver.
+    + eapply IHn; try eassumption; try lia; try set_solver.
+Qed. 
+
+Lemma gc_abstract_present_addr_unchanged : 
+  forall n t Hp n', 
+    heap_dag Hp ->
+    n' ∈ addrs t ->
+    lookup_heap (HT_gc_abstract n t Hp) n' = lookup_heap Hp n'. 
+Proof.
+  induction n; intros t Hp n' H7 H. 
+  - simpl in *.
+    destruct (lookup_heap Hp 0) eqn:lkup; try reflexivity.
+    destruct (decide (0 ∈ addrs t)) as [in0 | out0]. 
+    + subst. pose proof HTunfold_instance _ _ _ _ H7 in0 lkup.
+      destruct (HTerm_eq_dec (HTunfold h 0 t) t) as [teq|tneq]; try congruence.
+    + pose proof HTunfold_no_instance h _ _ out0 as H0.
+      rewrite H0. destruct (HTerm_eq_dec t t); try reflexivity. 
+      unfold lookup_heap. unfold del_heap. simpl in *. 
+      rewrite lookup_delete_ne; [ reflexivity | ].
+      clear e. unfold not. intros. subst. set_solver.
+  - simpl.
+    destruct (lookup_heap Hp (S n)) eqn:lkup; [|eapply IHn; try eassumption].
+    destruct (decide (S n ∈ addrs t)) as [inn | outn].
+    + pose proof HTunfold_instance _ _ _ _ H7 inn lkup.
+      destruct (HTerm_eq_dec (HTunfold h (S n) t) t) as [teq|tneq]; try congruence. clear H0.
+      destruct (Nat.eq_dec n' (S n)).
+      * subst. 
+        eapply HT_gc_abstract_out_of_domain. lia.  
+      * eapply IHn; try eassumption.
+        eapply different_addr_unfold_untouched; try assumption.
+    + pose proof HTunfold_no_instance h _ _ outn as H0.
+      rewrite H0. destruct (HTerm_eq_dec t t); try congruence.  
+      clear e.
+      rewrite IHn; try eassumption.
+      * unfold lookup_heap, del_heap.
+        simpl. rewrite lookup_delete_ne; try reflexivity.
+        unfold not; intros; subst.  set_solver.     
+      * unfold heap_dag. intros n0 t0 lkup' n'0 int0.
+        destruct (Nat.eq_dec n0 (S n)) as [seq|sneq]; [subst; unfold lookup_heap, del_heap in lkup'; simpl in lkup'; rewrite lookup_delete_eq in lkup'; simpl in *; discriminate|].
+        unfold lookup_heap, del_heap in lkup'; simpl in lkup'.
+        rewrite lookup_delete_ne in lkup'; try lia.
+        specialize (H7 n0 _ lkup' _ int0). lia.    
+Qed. 
+
+Lemma gc_abstract_domain : 
+  forall n Hp Hp', 
+    (forall n', n' <= n -> lookup_heap Hp n' = lookup_heap Hp' n') ->
+  forall t, 
+    (forall n', n' <= n -> lookup_heap (HT_gc_abstract n t Hp) n' = lookup_heap (HT_gc_abstract n t Hp') n'). 
+Proof.  
+  induction n; intros Hp Hp' H t n' ineq.
+  - simpl in *.
+    assert (n' = 0) by lia. subst.  
+    specialize (H 0 ltac:(lia)).
+    rewrite H. 
+    destruct (lookup_heap Hp' 0) eqn:hp'eq; try congruence.
+    destruct (HTerm_eq_dec (HTunfold h 0 t) t); try congruence.
+    unfold lookup_heap; unfold del_heap. simpl. do 2 rewrite lookup_delete_eq. reflexivity.      
+  - simpl. pose proof (H (S n) ltac:(lia)) as H'.
+    rewrite H'. destruct (lookup_heap Hp' (S n)) eqn:lkup. 
+    + destruct (HTerm_eq_dec (HTunfold h (S n) t) t) as [teq|tneq].
+      * destruct (Nat.eq_dec n' (S n)).
+        2: {
+          subst. eapply IHn; try eassumption; try lia.
+          -- intros n'0 ineq'. destruct (Nat.eq_dec (S n) n'0) as [sneq'|sneq'].
+            ++ subst. unfold lookup_heap, del_heap. simpl. do 2 rewrite lookup_delete_eq. reflexivity. 
+            ++ unfold lookup_heap, del_heap. simpl. do 2 (rewrite lookup_delete_ne; try lia). eapply H. lia.
+        } 
+        subst. 
+        do 2 (rewrite HT_gc_abstract_out_of_domain; try lia).
+        unfold lookup_heap, del_heap. simpl. 
+        do 2 (rewrite lookup_delete_eq). reflexivity.
+      * destruct (Nat.eq_dec n' (S n)).
+        -- subst. 
+          do 2 (rewrite HT_gc_abstract_out_of_domain; try lia).
+          eapply H; lia.
+        -- eapply IHn; try eassumption; try lia.
+          intros n'0 ineq'. destruct (Nat.eq_dec (S n) n'0) as [sneq'|sneq'].
+          ++ subst. eapply H. lia.
+          ++ eapply H. lia.
+    + destruct (Nat.eq_dec n' (S n)) as [i|i]. 
+      * subst. 
+        do 2 (rewrite HT_gc_abstract_out_of_domain; try lia).
+        eapply H; lia.
+      * eapply IHn; try eassumption; try lia.
+        intros n'0 ineq'. destruct (Nat.eq_dec (S n) n'0) as [sneq'|sneq'].
+        -- subst. eapply H. lia.
+        -- eapply H. lia.
+Qed.   
+
 Lemma gc_relevant_addrs_stable : 
   forall n n' t Hp, 
     heap_dag Hp ->
@@ -1510,18 +1730,34 @@ Proof.
       destruct (Nat.eq_dec n' (S n)) as [seq|sneq]; [
         subst; symmetry; eapply HT_gc_abstract_out_of_domain; try lia| ].    
       eapply IHn. 
-      (* Follows from the fact that n' is either equal to S n or in the unfolding, and we know that it's not equal to S n by hypothesis *)
-      admit.
+      pose proof relevant_addrs_domain n (S n) (addrs t ∪ addrs h) Hp H ltac:(set_solver) ltac:(lia) n' H0. 
+      rewrite elem_of_union in H2; destruct H2; [|set_solver]. 
+      rewrite HTunfold_addrs_explicit; try set_solver.  
+      unfold not. intros.
+      specialize (H (S n) h lkup (S n) H3).
+      lia.   
     + pose proof HTunfold_no_instance h (S n) t i.
       destruct (HTerm_eq_dec (HTunfold h (S n) t) t) as [heq|heq]; try congruence.
       clear heq. 
       specialize (IHn n' t Hp H H0).
       rewrite IHn. rewrite H1.
-      (* follows from the dag condition *)
-      Search HT_gc_abstract.
-Admitted.       
-
-
-
+      pose proof relevant_addrs_upper_bound _ _ _ _ H H0. 
+      destruct H2.
+      * eapply gc_abstract_domain; try lia.
+        intros n'0 ineq.
+        unfold lookup_heap, del_heap.
+        simpl. rewrite lookup_delete_ne; try lia.
+        reflexivity.     
+      * rewrite gc_abstract_present_addr_unchanged; try assumption.
+        rewrite gc_abstract_present_addr_unchanged; try assumption.
+        -- unfold lookup_heap; unfold del_heap; simpl.
+          rewrite lookup_delete_ne; try reflexivity.
+          unfold not; intros; subst. set_solver.
+        -- unfold heap_dag. intros n0 t0 lkup' n'0 int0.
+          destruct (Nat.eq_dec n0 (S n)) as [seq|sneq]; [subst; unfold lookup_heap, del_heap in lkup'; simpl in lkup'; rewrite lookup_delete_eq in lkup'; simpl in *; discriminate|].
+          unfold lookup_heap, del_heap in lkup'; simpl in lkup'.
+          rewrite lookup_delete_ne in lkup'; try lia.
+          specialize (H n0 _ lkup' _ int0). lia.    
+Qed. 
 
 End GC. 
