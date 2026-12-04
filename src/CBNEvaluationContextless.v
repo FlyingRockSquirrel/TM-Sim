@@ -369,7 +369,7 @@ Proof.
     pose proof (full n t' lkupn n0 H0).
     eapply elem_of_dom. 
     destruct H2. unfold lookup_heap in H2.
-    destruct (AbstractMachine.H Hp' !! n0); simpl in H2; try congruence.
+    destruct (Syntax.H Hp' !! n0); simpl in H2; try congruence.
     eexists; reflexivity.   
 Qed. 
 
