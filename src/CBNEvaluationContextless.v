@@ -142,6 +142,19 @@ Proof.
   - econstructor. eassumption.
 Qed.     
 
+Variant cbn_reduce_rel_gc (v_size : nat) : HTerm -> Heap -> HTerm -> Heap -> Prop := 
+  | cbn_step_gc : 
+    forall t Hp n,
+      (exists t',
+      lookup_heap Hp n = Some t') ->
+      (forall n', 
+        (not (elem_of n' (relevant_addresses_abstract (nxt Hp) (addrs t) Hp ))) -> 
+        (exists t0, 
+        lookup_heap Hp n' = Some t0) ->
+        n' <= n) ->
+      not (elem_of n (relevant_addresses_abstract (nxt Hp) (addrs t) Hp )) ->
+      cbn_reduce_rel_gc v_size t Hp t (del_heap Hp n). 
+
 Lemma cbn_reduce_rel_sb_insert : 
   forall v_size t1 Hp t1' Hp', 
     cbn_reduce_rel_sb v_size t1 Hp t1' Hp' ->
@@ -620,3 +633,19 @@ Proof.
       unfold HT_unfold_concrete.
       symmetry. eapply hterm_to_term_subst_comm; try eassumption.  
 Qed. 
+
+Lemma cbn_step_gc_sound_aux : 
+  forall v_size t Hp t' Hp', 
+    heap_dag Hp ->
+    cbn_reduce_rel_gc v_size t Hp t' Hp' ->
+    HT_unfold_concrete Hp t = HT_unfold_concrete Hp' t'.
+Proof. 
+  intros v_size t Hp t' Hp' dag H.
+  inversion H; subst. eapply relevant_addrs_unfolding; try eassumption.  
+Qed.    
+
+
+        
+      
+          
+

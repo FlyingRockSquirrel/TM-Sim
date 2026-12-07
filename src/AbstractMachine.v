@@ -1258,4 +1258,80 @@ Proof.
       * destruct (decide (S n ∈ addrs t)); eapply IHn; try eassumption; try lia.  
 Qed. 
 
+Lemma relevant_addrs_mono_contra : 
+  ∀ (n n' : nat) (ads : gset nat) (Hp : Heap),
+    n' ∉ relevant_addresses_abstract n ads Hp -> n' ∉ ads. 
+Proof.
+  intros n n' ads Hp H. unfold not; intros H0.
+  eapply H. eapply relevant_addrs_mono. assumption.  
+Qed.
+
+Lemma relevant_addrs_unfolding : 
+  forall n t Hp, 
+    heap_dag Hp ->
+    forall n', 
+      n' ∉ relevant_addresses_abstract n (addrs t) Hp ->
+      HT_unfold_abstract n Hp t = HT_unfold_abstract n (del_heap Hp n') t.
+Proof.
+  induction n; intros t Hp H n' H0.
+  - simpl in *.
+    destruct (Nat.eq_dec n' 0) as [i | o]; unfold lookup_heap, del_heap; simpl; [subst; rewrite lookup_delete_eq; simpl| rewrite lookup_delete_ne; try lia; reflexivity].
+    unfold lookup_heap in H0.  
+    destruct ((Syntax.H Hp !! 0)) eqn:lkup; [|simpl; try reflexivity].
+    simpl in *.
+    destruct (decide (0 ∈ addrs t)) as [i | o]; [set_solver|].
+    rewrite HTunfold_no_instance; eauto.
+  - simpl in *.
+    destruct (Nat.eq_dec (S n) n') as [e|i];
+    destruct (lookup_heap Hp (S n)) eqn:lkup.
+    + unfold lookup_heap, del_heap. simpl. 
+      subst. rewrite lookup_delete_eq; try lia.
+      simpl.
+      destruct (decide (S n ∈ addrs t)) as [inn|outn]; [ pose proof relevant_addrs_mono_contra _ _ _ _ H0; try set_solver |].
+      rewrite HTunfold_no_instance;[|assumption].
+      eapply IHn; try eassumption.
+    + unfold lookup_heap, del_heap. simpl. 
+      subst. rewrite lookup_delete_eq; try lia.
+      simpl.
+      destruct (decide (S n ∈ addrs t)) as [inn|outn];
+      eapply IHn; try eassumption.
+    + unfold lookup_heap, del_heap. simpl. 
+      rewrite lookup_delete_ne; try lia. 
+      unfold lookup_heap in lkup.
+      rewrite lkup.
+      destruct (decide (S n ∈ addrs t)) as [inn|outn]; eapply IHn; try eassumption.
+      * eapply relevant_addrs_mono_general; try eassumption.
+        intros n'0 innie.
+        rewrite HTunfold_addrs_explicit in innie; [set_solver | | set_solver].
+        unfold not. intros. 
+        specialize (H (S n) h lkup _ H1).
+        lia.  
+      * rewrite HTunfold_no_instance; try eassumption.
+    + unfold lookup_heap, del_heap. simpl. 
+      rewrite lookup_delete_ne; try lia. 
+      unfold lookup_heap in lkup; rewrite lkup. 
+      destruct (decide (S n ∈ addrs t)) as [inn|outn]; eapply IHn; try eassumption.
+Qed. 
+            
+
+
 End GC. 
+
+Section Compactness. 
+
+Definition compact_configuration t Hp : Prop :=
+  forall n, 
+    (exists t,
+    lookup_heap Hp n = Some t) ->
+  n ∈ relevant_addresses_abstract (nxt Hp) (addrs t) Hp.
+
+
+Definition collected_version t Hp Hp' : Prop :=
+  (forall n t', 
+    lookup_heap Hp' n = Some t' ->
+    lookup_heap Hp n = Some t')
+    /\
+    compact_configuration t Hp'. 
+
+End Compactness.  
+
