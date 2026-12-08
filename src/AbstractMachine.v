@@ -1319,10 +1319,16 @@ End GC.
 
 Section Compactness. 
 
+Definition compact_at t Hp : nat -> Prop :=
+fun n => 
+  (exists t,
+  lookup_heap Hp n = Some t) ->
+  n ∈ relevant_addresses_abstract (nxt Hp) (addrs t) Hp.
+
 Definition compact_configuration t Hp : Prop :=
   forall n, 
-    (exists t,
-    lookup_heap Hp n = Some t) ->
+  (exists t,
+  lookup_heap Hp n = Some t) ->
   n ∈ relevant_addresses_abstract (nxt Hp) (addrs t) Hp.
 
 

@@ -644,8 +644,95 @@ Proof.
   inversion H; subst. eapply relevant_addrs_unfolding; try eassumption.  
 Qed.    
 
+Lemma maximality_helper : 
+  forall Q, 
+    (exists n, forall n', n <= n' -> (~Q n')) ->
+    (forall n, {Q n} + {~Q n}) -> 
+    (exists n, (Q n) /\ forall n', (Q n' -> n' <= n)) \/ forall n, ~Q n.
+Proof.
+  intros Q H H0.
+  revert H0.
+  destruct H as (n', H).
+  revert H.
+  induction n'.
+  - intros H H0.
+    right. intros n. eapply H. try lia.
+  - intros H H0.
+    destruct (H0 n') as [sat | unsat].
+    + left. exists n'; split; [assumption|].
+      intros n'0 H1.
+      destruct (Nat.le_dec n'0 n'); try lia.
+      specialize (H n'0 ltac:(lia)).
+      exfalso; eapply H; assumption.
+    + destruct IHn'; try eassumption. 
+      * intros n'0 H1. 
+        destruct (Nat.eq_dec n' n'0) as [e|i]; subst; try assumption.
+        eapply H; try lia.
+      * destruct H1 as (n, (H1, H2)).
+        left. exists n. split; eassumption.
+      * right; intros n.
+        eapply H1.
+Qed.
 
-        
-      
-          
+Lemma upper_bound_compact :
+  forall t Hp,
+  (exists n, forall n', n <= n' -> (~~compact_at t Hp n')).
+Proof. 
+  intros t Hp. exists (nxt Hp). intros n' bnd.
+  unfold not. intros cmpct.
+  unfold compact_at in cmpct.
+  eapply cmpct.
+  intros (t0, H).
+  pose proof unsquash (wf_dec (Syntax.H Hp) _) (Syntax.wf Hp) n' bnd.
+  unfold lookup_heap in H. rewrite H0 in H. simpl in H. discriminate.
+Qed.
 
+Lemma upper_bound_decidable :
+  forall t Hp,
+    forall n,  
+    {~compact_at t Hp n} + {~~compact_at t Hp n}.
+Proof.
+  intros t Hp n.
+  unfold compact_at. destruct (lookup_heap Hp n) eqn:lkup; 
+  destruct (decide (n ∈ relevant_addresses_abstract (nxt Hp) (addrs t) Hp)) as [inn | outn].
+  - right. unfold not. intros H. eapply H. intros; eassumption.
+  - left; unfold not; intros H.
+    eapply outn; eapply H. eexists; reflexivity.
+  - right; unfold not; intros H; eapply H; intros; eassumption.
+  - right. unfold not. intros H. eapply H. intros (t0, H0); discriminate.
+Qed.  
+       
+  
+
+Lemma no_gc_entails_compact : 
+  forall v_size t Hp, 
+    heap_dag Hp ->
+      (forall t' Hp', ~cbn_reduce_rel_gc v_size t Hp t' Hp') ->
+      compact_configuration t Hp.
+Proof.
+  intros v_size t Hp dag cmpct.
+  unfold compact_configuration.
+  intros n (t0, lkup).
+  destruct (decide (n ∈ relevant_addresses_abstract (nxt Hp) (addrs t) Hp)) as [i|o]; [assumption|].
+  pose proof maximality_helper (fun n => ~compact_at t Hp n) (upper_bound_compact t Hp) (upper_bound_decidable t Hp) as H.
+  destruct H.
+  - destruct H as (n', (H, H0)).
+    specialize (cmpct t (del_heap Hp n')).   
+    exfalso. 
+    eapply cmpct.
+    econstructor.
+    + unfold compact_at in H.
+      destruct (lookup_heap Hp n') eqn:lkup'; [eexists; reflexivity|].
+      exfalso. eapply H. intros H1.
+      destruct H1; discriminate.
+    + intros n'0 H1 (t1, H2).
+      eapply H0. unfold not. intros H3.
+      specialize (H3 ltac:(exists t1; apply H2)).
+      set_solver.
+    + unfold not. intros H1. eapply H.
+      unfold compact_at. intros (t1, H2); eassumption.
+  - specialize (H n).
+    exfalso; eapply H.
+    unfold not; intros H0. specialize (H0 ltac:(exists t0; assumption)).
+    set_solver.
+Qed.      
