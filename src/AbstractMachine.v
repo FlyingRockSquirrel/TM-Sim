@@ -1313,6 +1313,34 @@ Proof.
       destruct (decide (S n ∈ addrs t)) as [inn|outn]; eapply IHn; try eassumption.
 Qed. 
             
+Lemma relevant_addresses_abstract_downward_closed : 
+  forall n n1 n2 t Hp ads, 
+    heap_dag Hp ->
+    n1 <= n ->
+    lookup_heap Hp n1 = Some t ->
+    n1 ∈ relevant_addresses_abstract n ads Hp ->
+    n2 ∈ addrs t ->
+    n2 ∈ relevant_addresses_abstract n ads Hp.
+Proof.
+  induction n; intros n1 n2 t Hp ads dag ineq lkup n1elem n2elem.
+  - simpl in *.
+    assert (n1 = 0) as oeq by lia; subst.
+    rewrite lkup in *.
+    destruct (decide (0 ∈ ads)) as [i|o]; set_solver.
+  - simpl in *.
+    destruct (Nat.eq_dec n1 (S n)) as [eq|neq]; [subst|].
+    + rewrite lkup in *.
+      destruct (decide (S n ∈ ads)) as [inn|outn].
+      * eapply relevant_addrs_mono. set_solver.
+      * pose proof relevant_addrs_upper_bound n ads Hp (S n) dag n1elem as H.
+        destruct H; [lia|set_solver].
+    + destruct (decide (S n ∈ ads)) as [inn|outn]; destruct (lookup_heap Hp (S n)) eqn:lkerupper.
+      * eapply (IHn n1 n2 t Hp (ads ∪ addrs h) dag ltac:(lia) lkup n1elem n2elem).
+      * eapply  (IHn n1 n2 t Hp ads dag ltac:(lia) lkup n1elem n2elem).
+      * eapply (IHn n1 n2 t Hp ads dag ltac:(lia) lkup n1elem n2elem).
+      * eapply (IHn n1 n2 t Hp ads dag ltac:(lia) lkup n1elem n2elem).
+Qed. 
+
 
 
 End GC. 

@@ -701,7 +701,6 @@ Proof.
   - right; unfold not; intros H; eapply H; intros; eassumption.
   - right. unfold not. intros H. eapply H. intros (t0, H0); discriminate.
 Qed.  
-       
   
 
 Lemma no_gc_entails_compact : 
@@ -735,4 +734,53 @@ Proof.
     exfalso; eapply H.
     unfold not; intros H0. specialize (H0 ltac:(exists t0; assumption)).
     set_solver.
-Qed.      
+Qed. 
+
+Lemma gc_preserves_valid_config : 
+  forall v_size t Hp, 
+    valid_config (t, Hp, v_size) ->
+    forall t' Hp', 
+      cbn_reduce_rel_gc v_size t Hp t' Hp' ->
+      valid_config (t', Hp', v_size).
+Proof.  
+  intros v_size t Hp (dag, (full, vld)) t' Hp' stp.
+  inversion stp as [t0 Hp0 n H H0 H1 H2 H3 H4]; subst.
+  destruct H as (t0, H).
+  unfold valid_config. 
+  split; [|split].
+  - unfold heap_dag. intros n0 t1 H2 n1 el.
+    destruct (Nat.eq_dec n n0); [subst; unfold lookup_heap, del_heap in H2; simpl in H2; rewrite lookup_delete_eq in H2; discriminate|].
+    unfold lookup_heap, del_heap in H2. simpl in H2. rewrite lookup_delete_ne in H2; try lia.
+    eapply dag; try eassumption.
+  - unfold heap_missless. intros n0 t1 lkup n1 el.         
+    destruct (Nat.eq_dec n n0); [subst; unfold lookup_heap, del_heap in lkup; simpl in lkup; rewrite lookup_delete_eq in lkup; discriminate|].
+    unfold lookup_heap, del_heap in lkup. simpl in lkup. rewrite lookup_delete_ne in lkup; try lia.
+    specialize (full n0 t1 lkup n1 el).
+    destruct full as (t2, full). 
+    pose proof dag as dag'. 
+    specialize (dag n0 _ lkup _ el).
+    exists t2.
+    destruct (Nat.eq_dec n n1) as [e|ne]; subst; unfold lookup_heap, del_heap; simpl; [| rewrite lookup_delete_ne; simpl; assumption].
+    exfalso. 
+    specialize (H0 n0).
+    rewrite H in full. inversion full; subst. clear full.
+    enough (n0 ∉ relevant_addresses_abstract (nxt Hp) (addrs t') Hp) as H2; [specialize (H0 H2 ltac:(exists t1; eapply lkup)); lia|].
+    unfold not. intros.
+    assert (n0 ≤ nxt Hp) as ineq.
+    {
+     pose proof unsquash (wf_dec (Syntax.H Hp) (nxt Hp)) (wf Hp) n0.
+     destruct (Nat.le_dec n0 (nxt Hp)) as [led|nled]; try lia.
+     specialize (H3 ltac:(lia)). 
+     rewrite H3 in lkup. simpl in lkup; discriminate.  
+    }
+    pose proof relevant_addresses_abstract_downward_closed (nxt Hp) n0 n1 t1 Hp (addrs t') dag' ineq lkup H2 el. 
+    set_solver.
+  - unfold term_valid_heap. intros n0 n0ads. 
+    unfold dom_heap. unfold del_heap. simpl.
+    rewrite elem_of_dom. unfold is_Some.
+    pose proof relevant_addrs_mono_contra _ _ _ _ H1 as H2.
+    destruct (Nat.eq_dec n n0) as [eq|neq]; [subst; set_solver| rewrite lookup_delete_ne; try lia]. 
+    specialize (vld n0 n0ads).
+    unfold dom_heap in vld. eapply elem_of_dom in vld.
+    eapply vld.  
+Qed. 
