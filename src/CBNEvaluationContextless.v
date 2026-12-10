@@ -736,6 +736,20 @@ Proof.
     set_solver.
 Qed. 
 
+Lemma compact_entails_no_gc : 
+  forall t Hp, 
+    compact_configuration t Hp -> 
+    forall v_size t' Hp', 
+      ~cbn_reduce_rel_gc v_size t Hp t' Hp'.
+Proof.
+  unfold not. intros t Hp cc v_size t' Hp' H.
+  unfold compact_configuration in cc.
+  inversion H; subst.
+  destruct H0 as (t0, H0).
+  specialize (cc n ltac:(exists t0; apply H0)).
+  eapply H2; assumption.
+Qed.         
+
 Lemma gc_preserves_valid_config : 
   forall v_size t Hp, 
     valid_config (t, Hp, v_size) ->
@@ -784,3 +798,246 @@ Proof.
     unfold dom_heap in vld. eapply elem_of_dom in vld.
     eapply vld.  
 Qed. 
+
+Variant step_type : Type :=
+| fb : step_type
+| sb : step_type
+| ls : step_type
+| gc : step_type.  
+
+Lemma step_type_dec (x y : step_type) : 
+  {x = y} + {~x = y}.
+Proof.
+  destruct x; destruct y. 
+  - left; reflexivity.
+  - right; congruence.
+  - right; congruence.
+  - right; congruence.
+  - right; congruence.
+  - left; reflexivity.
+  - right; congruence.
+  - right; congruence.
+  - right; congruence.
+  - right; congruence.
+  - left; reflexivity.
+  - right; congruence.
+  - right; congruence.
+  - right; congruence.
+  - right; congruence.
+  - left; reflexivity.
+Qed. 
+
+
+Variant cbn_reduce_with_gc (v_size : nat) : step_type -> HTerm -> Heap -> HTerm -> Heap -> Prop :=
+| CBN_step_gc_fb : 
+  forall t Hp t' Hp', 
+    compact_configuration t Hp ->
+    cbn_reduce_rel_fb v_size t Hp t' Hp' ->
+    cbn_reduce_with_gc v_size fb t Hp t' Hp' 
+| CBN_step_gc_hb : 
+  forall t Hp t' Hp', 
+    compact_configuration t Hp ->
+    cbn_reduce_rel_sb v_size t Hp t' Hp' ->
+    cbn_reduce_with_gc v_size sb t Hp t' Hp' 
+| CBN_step_gc_ls : 
+  forall t Hp t' Hp', 
+    compact_configuration t Hp ->
+    cbn_reduce_rel_ls v_size t Hp t' Hp' ->
+    cbn_reduce_with_gc v_size ls t Hp t' Hp'
+| CBN_step_gc_gc : 
+  forall t Hp t' Hp', 
+  cbn_reduce_rel_gc v_size t Hp t' Hp' ->
+  cbn_reduce_with_gc v_size gc t Hp t' Hp'. 
+
+Lemma cbn_step_fb_sb_mutex_forward :  
+  forall v_size t Hp t' Hp', 
+    cbn_reduce_rel_fb v_size t Hp t' Hp' ->
+    forall t0 Hp0, 
+      ~cbn_reduce_rel_sb v_size t Hp t0 Hp0.
+Proof.
+  intros v_size t Hp t' Hp' H. induction H.
+  - unfold not. intros t0 Hp0 H0.
+    inversion H0; subst.
+    + eapply IHcbn_reduce_rel_fb; eassumption.
+    + inversion H; subst.
+  - unfold not. intros t0 Hp0 H0.
+    inversion H0; subst; [inversion H6|].
+    tauto.
+Qed.     
+
+Lemma cbn_step_fb_ls_mutex_forward :  
+  forall v_size t Hp t' Hp', 
+    cbn_reduce_rel_fb v_size t Hp t' Hp' ->
+    forall t0 Hp0, 
+      ~cbn_reduce_rel_ls v_size t Hp t0 Hp0.
+Proof.
+  intros v_size t Hp t' Hp' H. induction H.
+  - unfold not. intros t0 Hp0 H0.
+    inversion H0; subst.
+    + eapply IHcbn_reduce_rel_fb; eassumption.
+  - unfold not. intros t0 Hp0 H0.
+    inversion H0; subst.
+    inversion H6. 
+Qed.  
+
+Lemma cbn_step_sb_ls_mutex_forward :  
+  forall v_size t Hp t' Hp', 
+    cbn_reduce_rel_sb v_size t Hp t' Hp' ->
+    forall t0 Hp0, 
+      ~cbn_reduce_rel_ls v_size t Hp t0 Hp0.
+Proof.
+  intros v_size t Hp t' Hp' H. induction H.
+  - unfold not. intros t0 Hp0 H0.
+    inversion H0; subst.
+    + eapply IHcbn_reduce_rel_sb; eassumption.
+  - unfold not. intros t0 Hp0 H0.
+    inversion H0; subst.
+    inversion H6. 
+Qed.  
+
+Lemma cbn_reduce_with_gc_det : 
+  forall v_size st st' t Hp t0 Hp0 t1 Hp1, 
+    cbn_reduce_with_gc v_size st t Hp t0 Hp0 ->
+    cbn_reduce_with_gc v_size st' t Hp t1 Hp1 ->
+    st = st' /\ t0 = t1 /\ Hp0 = Hp1.
+Proof.
+  intros v_size st st' t Hp t0 Hp0 t1 Hp1 H H0; inversion H; inversion H0; subst.
+  - split; [reflexivity|]. 
+    pose proof cbn_reduce_rel_fb_correct _ _ _ _ _ H2.
+    pose proof cbn_reduce_rel_fb_correct _ _ _ _ _ H9.
+    eapply cbn_reduce_rel_det; eassumption.   
+  - exfalso. eapply cbn_step_fb_sb_mutex_forward; eassumption.
+  - exfalso. eapply cbn_step_fb_ls_mutex_forward; eassumption.
+  - exfalso. eapply compact_entails_no_gc; eassumption.
+  - exfalso. eapply cbn_step_fb_sb_mutex_forward; eassumption.
+  - split; [reflexivity|]. 
+    pose proof cbn_reduce_rel_sb_correct _ _ _ _ _ H2.
+    pose proof cbn_reduce_rel_sb_correct _ _ _ _ _ H9.
+    eapply cbn_reduce_rel_det; eassumption.   
+  - exfalso. eapply cbn_step_sb_ls_mutex_forward; eassumption.
+  - exfalso. eapply compact_entails_no_gc; eassumption.
+  - exfalso. eapply cbn_step_fb_ls_mutex_forward; eassumption.
+  - exfalso. eapply cbn_step_sb_ls_mutex_forward; eassumption.
+  - split; [reflexivity|]. 
+    pose proof cbn_reduce_rel_ls_correct _ _ _ _ _ H2.
+    pose proof cbn_reduce_rel_ls_correct _ _ _ _ _ H9.
+    eapply cbn_reduce_rel_det; eassumption.   
+  - exfalso. eapply compact_entails_no_gc; eassumption.
+  - exfalso. eapply compact_entails_no_gc; eassumption.
+  - exfalso. eapply compact_entails_no_gc; eassumption.
+  - exfalso. eapply compact_entails_no_gc; eassumption.
+  - split; [reflexivity|].
+    inversion H1; inversion H7; subst.
+    specialize (H3 n0 H12 H10).
+    specialize (H11 n H4 H2).
+    assert (n0 = n) by lia; subst.
+    split; reflexivity.      
+Qed.  
+
+
+Inductive cbn_multistep_reduce_with_gc (v_size : nat) : list step_type -> HTerm -> Heap -> nat -> HTerm -> Heap -> Prop :=
+| one_step_with_gc : 
+  forall t Hp t' Hp' st, 
+    cbn_reduce_with_gc v_size st t Hp t' Hp' ->
+    cbn_multistep_reduce_with_gc v_size [st] t Hp 1 t' Hp'
+| inductive_step_with_gc :  
+  forall n t Hp t0 Hp0 t1 Hp1 lst st, 
+    cbn_multistep_reduce_with_gc v_size lst t Hp n t0 Hp0 ->
+    cbn_reduce_with_gc v_size st t0 Hp0 t1 Hp1 ->
+    cbn_multistep_reduce_with_gc v_size (lst ++ [st]) t Hp (S n) t1 Hp1.
+
+Lemma cbn_multistep_reduce_with_gc_det : 
+  forall lst lst' v_size t Hp n t0 Hp0 t1 Hp1, 
+    cbn_multistep_reduce_with_gc v_size lst t Hp n t0 Hp0 ->
+    cbn_multistep_reduce_with_gc v_size lst' t Hp n t1 Hp1 ->
+    lst = lst' /\ t0 = t1 /\ Hp0 = Hp1.
+Proof.
+  induction lst using rev_ind; induction lst' using rev_ind; intros v_size t Hp n t0 Hp0 t1 Hp1 H H0; try reflexivity.
+  - inversion H. subst. eapply app_nil_r_inv in H1. discriminate.
+  - inversion H; subst. eapply app_nil_r_inv in H1. discriminate.
+  - inversion H0; subst. eapply app_nil_r_inv in H1. discriminate.
+  - inversion H; inversion H0; subst.
+    + pose proof cbn_reduce_with_gc_det _ _ _ _ _ _ _ _ _ H2 H9 as (e1, (e2, e3)).
+      subst. tauto. 
+    + assert (n0 = 0) by lia; subst.
+      inversion H9.
+    + assert (n0 = 0) by lia; subst. inversion H2.
+    + inversion H14; subst. clear H14.
+      assert (lst0 = lst).
+      {
+        destruct (step_type_dec x st) as [eq|neq]; [subst|].
+        - eapply app_inv_tail; eassumption.
+        - exfalso.
+          pose proof last_snoc st (lst0).
+          pose proof last_snoc x (lst).
+          rewrite H1 in H4.
+          rewrite H5 in H4. inversion H4; congruence.   
+      }
+      subst.
+      assert (lst1 = lst'). 
+      {
+        destruct (step_type_dec x0 st0) as [eq|neq]; [subst|].
+        - eapply app_inv_tail; eassumption.
+        - exfalso.
+          pose proof last_snoc st0 (lst1).
+          pose proof last_snoc x0 (lst').
+          rewrite H9 in H4.
+          rewrite H5 in H4. inversion H4; congruence.   
+      }
+      subst.  
+      specialize (IHlst _ _ _ _ _ _ _ _ _ H2 H10).
+      destruct IHlst as (e1, (e2, e3)); subst.
+      destruct (cbn_reduce_with_gc_det _ _ _ _ _ _ _ _ _ H3 H11) as (e1, (e2, e3)); subst.
+      split; [reflexivity|split; reflexivity].  
+Qed.   
+
+Inductive cbn_multistep_gc_chain (v_size : nat) : HTerm -> Heap -> nat -> HTerm -> Heap -> Prop :=
+| one_gc : 
+  forall t Hp t' Hp', 
+    cbn_reduce_rel_gc v_size t Hp t' Hp' ->
+    cbn_multistep_gc_chain v_size t Hp 1 t' Hp'
+| multistep_gc : 
+  forall n t Hp t1 Hp1 t2 Hp2, 
+    cbn_multistep_gc_chain v_size t Hp n t1 Hp1 ->
+    cbn_reduce_rel_gc v_size t1 Hp1 t2 Hp2 ->
+    cbn_multistep_gc_chain v_size t Hp (S n) t2 Hp2.
+
+Lemma cbn_multistep_gc_chain_entails_cbn_reduce_with_gc : 
+  forall v_size t Hp n t' Hp', 
+    cbn_multistep_gc_chain v_size t Hp n t' Hp' ->
+    cbn_multistep_reduce_with_gc v_size (repeat gc n) t Hp n t' Hp'.
+Proof.
+  intros v_size t Hp n t' Hp' H.
+  induction H.
+  - econstructor. eapply CBN_step_gc_gc. eassumption.
+  - simpl.  
+    rewrite repeat_cons. 
+    econstructor; try eassumption.
+    eapply CBN_step_gc_gc. eassumption.
+Qed. 
+
+Inductive cbn_multistep_ls_chain (v_size : nat) : HTerm -> Heap -> nat -> HTerm -> Heap -> Prop :=
+| one_ls : 
+  forall t Hp t' Hp', 
+    compact_configuration t Hp ->
+    cbn_reduce_rel_ls v_size t Hp t' Hp' ->
+    cbn_multistep_ls_chain v_size t Hp 1 t' Hp'
+| multistep_ls : 
+  forall n t Hp t1 Hp1 t2 Hp2, 
+    compact_configuration t1 Hp1 ->
+    cbn_multistep_ls_chain v_size t Hp n t1 Hp1 ->
+    cbn_reduce_rel_ls v_size t1 Hp1 t2 Hp2 ->
+    cbn_multistep_ls_chain v_size t Hp (S n) t2 Hp2.
+
+Lemma cbn_multistep_ls_chain_entails_cbn_reduce_with_gc : 
+  forall v_size t Hp n t' Hp', 
+    cbn_multistep_ls_chain v_size t Hp n t' Hp' ->
+    cbn_multistep_reduce_with_gc v_size (repeat ls n) t Hp n t' Hp'.
+Proof.
+  intros v_size t Hp n t' Hp' H.
+  induction H.
+  - econstructor. eapply CBN_step_gc_ls; eassumption.
+  - simpl.  
+    rewrite repeat_cons. 
+    econstructor; try eassumption. eapply CBN_step_gc_ls; try eassumption.
+Qed.
