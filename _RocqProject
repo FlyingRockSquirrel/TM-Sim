@@ -1,5 +1,6 @@
 -R src AbsMach
 src/Syntax.v
+src/Unfolding.v
 src/AbstractMachine.v
 src/CBNEvaluationContexts.v
 src/CBNEvaluationContextless.v

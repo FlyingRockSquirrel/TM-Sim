@@ -646,3 +646,185 @@ Proof.
 Qed.  
 
 End Heaps. 
+
+Section Configurations. 
+
+Definition configuration := (HTerm * Heap * nat)%type. 
+
+Definition heap_dag (Hp : Heap) : Prop :=
+  forall n t,
+  lookup_heap Hp n = Some t ->
+  forall n',
+  (elem_of n' (addrs t)) ->
+  n' < n. 
+
+Lemma delete_preserves_dag : 
+  forall Hp n, 
+    heap_dag Hp ->
+    heap_dag (del_heap Hp n).
+Proof. 
+  intros Hp n H. unfold heap_dag in *. intros n0 t H0 n' inn'.
+  destruct (Nat.eq_dec n n0) as [eqn0|ineqn0].
+  - subst. unfold lookup_heap, del_heap in H0. simpl in H0. 
+    rewrite lookup_delete_eq in H0. discriminate.
+  - subst. unfold lookup_heap, del_heap in H0. simpl in H0. 
+    rewrite lookup_delete_ne in H0; [|assumption]. 
+    eapply H; try eassumption.
+Qed.   
+
+Definition heap_missless (Hp : Heap) : Prop :=
+  forall n t,
+    lookup_heap Hp n = Some t ->
+      forall n',
+        (elem_of n' (addrs t)) ->
+        exists t', 
+          lookup_heap Hp n' = Some t'.
+
+Definition term_valid_heap t Hp : Prop :=
+  forall n, 
+    elem_of n (addrs t) ->
+    elem_of n (dom_heap Hp).
+
+Definition heap_closed Hp : Prop :=
+  forall n t, 
+    lookup_heap Hp n = Some t ->
+    is_closed t.
+
+Definition valid_config (config : configuration) : Prop :=
+  let '(t, Hp, v_size) := config in 
+  heap_dag (Hp) /\
+  heap_missless (Hp) /\
+  term_valid_heap t Hp.
+
+Lemma subset_term_valid_heap :
+  forall t t' Hp,
+  subseteq (addrs t) (addrs t') ->
+  term_valid_heap t' Hp ->
+  term_valid_heap t Hp. 
+Proof.
+  pose proof True as H.
+  intros. unfold term_valid_heap in *. intros. eapply H1; try eassumption.
+  set_solver.
+Qed.    
+
+Lemma subterm_term_valid_heap : 
+  forall t t' Hp, 
+    Subterm t' t ->
+    term_valid_heap t Hp ->
+    term_valid_heap t' Hp. 
+Proof. 
+  pose proof True as H.
+  intros. 
+  unfold term_valid_heap in *; intros. 
+  pose proof subterm_dom_subset t t' H0.
+  specialize (H1 n).
+  set_solver. 
+Qed.
+
+Lemma app_valid_heap : 
+  forall t t' Hp, 
+    term_valid_heap t Hp ->
+    term_valid_heap t' Hp ->
+    term_valid_heap (HApp t t') Hp.
+Proof. 
+  pose proof True as H.
+  intros. unfold term_valid_heap in *; intros.
+  simpl in *. eapply elem_of_union in H2. destruct H2. 
+  + unfold dom_heap in *; destruct Hp; simpl in *. 
+    eapply H0; eassumption. 
+  + unfold dom_heap in *; destruct Hp; simpl in *. 
+    eapply H1; eassumption.
+Qed.  
+
+Lemma valid_config_app :  
+  forall t1 t2 Hp v_size, 
+    valid_config (HApp t1 t2, Hp, v_size) ->
+    valid_config (t1, Hp, v_size) /\ valid_config (t2, Hp, v_size).
+Proof.
+  intros t1 t2 Hp v_size H0. 
+  destruct H0 as (dag, (full, vld)).
+  split; split; try split; try tauto.
+  - unfold term_valid_heap. intros.
+    specialize (vld n).
+    simpl in vld.
+    eapply vld; set_solver.
+  - unfold term_valid_heap. intros.
+    specialize (vld n).
+    simpl in vld.
+    eapply vld; set_solver.
+Qed. 
+
+Lemma valid_config_abs :  
+  forall n t Hp v_size, 
+    valid_config (HAbs n t, Hp, v_size) ->
+    valid_config (t, Hp, v_size).
+Proof.
+  intros n t Hp v_size H0. 
+  destruct H0 as (dag, (full, vld)).
+  split; try split; try tauto.
+Qed. 
+
+Fixpoint parameterized_size_hterm t Hp n : nat :=
+  match t with
+  | HVar _ => Nat.log2_up n
+  | HApp t1 t2 => 1 + parameterized_size_hterm t1 Hp n + parameterized_size_hterm t2 Hp n
+  | HAbs _ t => 1 + parameterized_size_hterm t Hp n
+  | HAddr n => 
+    match lookup_heap_full Hp n with
+    | Some (_, n') => n'
+    | None => 0
+    end
+  end.
+
+Fixpoint parameterized_size_addresses_abstract n Hp :=
+  match n with
+  | 0 => 
+    match lookup_heap_full Hp 0 with
+    | Some (_, n0) => n0
+    | None => 0
+    end
+  | S n' => 
+    match lookup_heap_full Hp (S n') with
+    | Some (_, n0) => n0 + parameterized_size_addresses_abstract n' Hp
+    | None => parameterized_size_addresses_abstract n' Hp
+    end
+  end. 
+
+Fixpoint parameterized_size_heap_content_abstract v_size n Hp :=
+  match n with
+  | 0 => 
+    match lookup_heap_full Hp 0 with
+    | Some (t, _) => parameterized_size_hterm t Hp v_size
+    | None => 0
+    end
+  | S n' => 
+    match lookup_heap_full Hp (S n') with
+    | Some (t, _) => parameterized_size_hterm t Hp v_size + parameterized_size_heap_content_abstract v_size n' Hp
+    | None => parameterized_size_heap_content_abstract v_size n' Hp
+    end
+  end. 
+
+Definition parameterized_size v_size t Hp :=
+  parameterized_size_hterm t Hp v_size + 
+  parameterized_size_addresses_abstract (nxt Hp) Hp + 
+  parameterized_size_heap_content_abstract v_size (nxt Hp) Hp. 
+
+Lemma subterm_size_bound : 
+  forall t t' v_size Hp, 
+    Subterm t' t -> 
+    parameterized_size_hterm t' Hp v_size <= 
+    parameterized_size_hterm t Hp v_size.
+Proof.  
+  induction t; intros t' v_size Hp st.
+  - inversion st; subst; simpl; lia.
+  - inversion st; subst.
+    + simpl. specialize (IHt1 _ v_size Hp H2). lia.
+    + simpl. specialize (IHt2 _ v_size Hp H2). lia.
+    + lia.
+  - inversion st; subst; [|lia].
+    simpl. specialize (IHt _ v_size Hp H2). lia.
+  - inversion st; subst; simpl; lia.
+Qed.  
+
+End Configurations. 
+

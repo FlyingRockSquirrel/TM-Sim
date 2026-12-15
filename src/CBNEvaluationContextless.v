@@ -1041,3 +1041,232 @@ Proof.
     rewrite repeat_cons. 
     econstructor; try eassumption. eapply CBN_step_gc_ls; try eassumption.
 Qed.
+
+Lemma space_bound_unfold_step : 
+  forall t n t' v_size Hp, 
+    stored_size_sound v_size Hp ->
+    lookup_heap Hp n = Some t' ->
+    parameterized_size_hterm t Hp v_size ≤ parameterized_size_hterm (HTunfold t' n t) Hp v_size.
+Proof.
+  induction t; intros n0 t' v_size Hp sss lkup.
+  - simpl in *. lia.
+  - simpl in *.
+    specialize (IHt1 n0 t' v_size Hp sss lkup).
+    specialize (IHt2 n0 t' v_size Hp sss lkup).
+    lia.
+  - simpl in *.
+    specialize (IHt n0 t' v_size Hp sss lkup).
+    lia.
+  - destruct (Nat.eq_dec n0 n); subst; simpl.
+    + specialize (sss n). 
+      unfold lookup_heap, lookup_heap_full in *.
+      destruct (H Hp !! n) eqn:lkups; [|lia].
+      destruct p.
+      destruct (n =? n) eqn:neq; simpl.
+      * specialize (sss _ _ eq_refl).
+        simpl in lkup. inversion lkup; subst. assumption.
+      * unfold lookup_heap_full. rewrite lkups.
+        lia.
+    + destruct (lookup_heap_full Hp n) eqn:lkups; [|lia].
+      destruct p.
+      destruct (n0 =? n) eqn:neq; simpl.
+      * eapply Nat.eqb_eq in neq. lia.
+      * clear neq. rewrite lkups. lia.
+Qed.       
+
+Lemma size_empty_heap_mono : 
+  forall t Hp v_size, 
+    parameterized_size_hterm t empty_heap v_size <= parameterized_size_hterm t Hp v_size.
+Proof.
+  induction t; intros Hp v_size.
+  - simpl. lia.
+  - simpl. 
+    specialize (IHt1 Hp v_size).
+    specialize (IHt2 Hp v_size).
+    lia.
+  - simpl.
+    specialize (IHt Hp v_size).
+    lia.
+  - simpl in *.
+    unfold lookup_heap_full. unfold empty_heap. simpl.
+    rewrite lookup_empty. lia.
+Qed. 
+
+Lemma space_bound_pre_helper : 
+  forall n v_size t Hp, 
+    stored_size_sound v_size Hp ->
+    parameterized_size_hterm t Hp v_size ≤ parameterized_size_hterm (HT_unfold_abstract n Hp t) Hp v_size. 
+Proof.
+  induction n; intros v_size t Hp sss.
+  - simpl in *.  
+    destruct (lookup_heap Hp 0) eqn:lkup; [|lia].
+    eapply space_bound_unfold_step; eassumption.
+  - simpl in *.
+    destruct (lookup_heap Hp (S n)) eqn:lkup.
+    + pose proof space_bound_unfold_step t _ _ _ _ sss lkup.
+      enough (parameterized_size_hterm (HTunfold h (S n) t) Hp v_size <= parameterized_size_hterm (HT_unfold_abstract n Hp (HTunfold h (S n) t)) Hp v_size) by lia.
+      eapply IHn; eassumption.
+    + eapply IHn; eassumption.
+Qed.     
+
+Lemma space_bound_term : 
+  forall t v_size Hp, 
+    (* compact_configuration t Hp -> *)
+    stored_size_sound v_size Hp ->
+    parameterized_size_hterm t Hp v_size <= (parameterized_size_hterm (HT_unfold_concrete Hp t) Hp v_size).
+Proof.
+  unfold HT_unfold_concrete; intros; eapply space_bound_pre_helper; eassumption.  
+Qed. 
+(* 
+Lemma space_bound_addrs_abstract : 
+  forall n t Hp v_size, 
+    heap_dag Hp ->
+    compact_configuration_abstract n t Hp ->
+    stored_size_sound v_size Hp -> 
+    parameterized_size_addresses_abstract n Hp <= parameterized_size_hterm (HT_unfold_abstract n Hp t) Hp v_size.
+Proof.
+  induction n; intros t Hp v_size dag cc sss.
+  - simpl in *. unfold lookup_heap_full, lookup_heap.
+    destruct (H Hp !! 0) eqn:lkup.
+    + destruct p as (t0, n0). simpl.
+      unfold compact_configuration in cc.
+      pose proof (sss 0 t0 n0 lkup) as help.
+      pose proof space_bound_unfold_step t 0 t0 _ _ sss ltac:(unfold lookup_heap; rewrite lkup; simpl; reflexivity).
+      unfold compact_configuration_abstract in cc.
+      specialize (cc 0 ltac:(exists t0; unfold lookup_heap; simpl; rewrite lkup; reflexivity)).
+      simpl in cc.   
+      destruct (decide (0 ∈ addrs t)); [|set_solver].
+      pose proof HTunfold_instance_subterm _ _ _ _ e ltac:(unfold lookup_heap; rewrite lkup; simpl; reflexivity) as H0.
+      pose proof subterm_size_bound _ _ v_size Hp H0.
+      lia.  
+    + lia.
+  - simpl in *.
+    unfold lookup_heap_full, lookup_heap.
+    destruct (H Hp !! S n) eqn:lkup; simpl.
+    + destruct p as (t0, n0); simpl.
+      pose proof cc as cc'. 
+      specialize (cc (S n) ltac:(exists t0; unfold lookup_heap; rewrite lkup; simpl; reflexivity)).
+      simpl in cc. unfold lookup_heap in cc; rewrite lkup in cc; simpl in cc.
+      destruct (decide (S n ∈ addrs t)) as [inn | outn]; 
+      [|
+        pose proof relevant_addrs_upper_bound _ _ _ _ dag cc as H; destruct H; [lia|set_solver]
+      ].
+      assert (parameterized_size_hterm t0 Hp v_size + 
+        parameterized_size_hterm (HT_unfold_abstract n (del_heap Hp (S n)) t) (del_heap Hp (S n)) v_size
+        ≤ parameterized_size_hterm (HT_unfold_abstract n Hp (HTunfold t0 (S n) t)) Hp v_size) as H by admit.
+        Search heap_dag. 
+        specialize (IHn t (del_heap Hp (S n)) v_size ltac:(eapply delete_preserves_dag; eassumption)).   
+      admit.
+      (* needs subterm machinery *)
+    + eapply IHn; try eassumption.
+      unfold compact_configuration_abstract. intros n0 (t0, H).
+      specialize (cc n0 ltac:(exists t0; eassumption)).
+      simpl in cc. unfold lookup_heap in cc; rewrite lkup in cc; simpl in cc.
+      destruct (decide (S n ∈ addrs t)); set_solver. 
+Admitted.    
+
+Definition space_bound_heap_ind_principle Hp :=
+  forall t v_size, 
+    heap_dag Hp ->
+    compact_configuration t Hp ->
+    stored_size_sound v_size Hp -> 
+    parameterized_size_addresses_abstract (nxt Hp) Hp <= parameterized_size_hterm (HT_unfold_abstract (nxt Hp) Hp t) Hp v_size.
+
+
+Lemma space_bound_addrs : 
+  forall Hp t v_size, 
+    heap_dag Hp ->
+    compact_configuration t Hp ->
+    stored_size_sound v_size Hp -> 
+    parameterized_size_addresses_abstract (nxt Hp) Hp <= parameterized_size_hterm (HT_unfold_abstract (nxt Hp) Hp t) Hp v_size.
+Proof.
+  intros Hp. destruct Hp as (Hp, nxt0, bnd). revert bnd. revert Hp.  induction nxt0.
+  - intros Hp bnd t v_size dag cc sss. admit. 
+  - intros Hp bnd t v_size dag cc sss. unfold nxt. simpl in *.
+    unfold lookup_heap, lookup_heap_full. simpl.
+    pose proof unsquash (wf_dec _ _ ) bnd (S nxt0) ltac:(lia).
+    rewrite H. simpl. destruct nxt0; simpl in *.
+    + unfold lookup_heap, lookup_heap_full. simpl.
+      destruct (Hp !! 0) eqn:lkup0; [|lia].
+      destruct p. simpl. 
+      specialize (cc 0 ltac:(exists h; unfold lookup_heap; simpl; rewrite lkup0; reflexivity)).
+      simpl in cc. unfold lookup_heap in cc. simpl in cc. 
+      rewrite lkup0 in cc.     
+      simpl in cc. rewrite H in cc. simpl in cc.
+      destruct (decide (1 ∈ addrs t)); 
+      destruct (decide (0 ∈ addrs t)) as [inn0 | out0]; try set_solver;
+      specialize (sss 0  h n ltac:(unfold lookup_heap_full; simpl; rewrite lkup0; reflexivity)). 
+      pose proof subterm_size_bound. 
+      admit. admit.
+    + simpl in *.
+      unfold lookup_heap, lookup_heap_full. simpl.
+      assert (Squash (∀ n : nat, S nxt0 ≤ n → delete (S nxt0) Hp !! n = None)) as bnder by admit. 
+      destruct (Hp !! S nxt0) eqn:lkup; [destruct p|].
+      {
+        simpl. 
+        assert (heap_dag {| H := delete (S nxt0) Hp; nxt := S nxt0; wf := bnder |}) as dagger by admit.
+        assert (compact_configuration (HTunfold h (S nxt0) t)
+          {| H := delete (S nxt0) Hp; nxt := S nxt0; wf := bnder |}) as ccer by admit. 
+        assert (stored_size_sound v_size {| H := delete (S nxt0) Hp; nxt := S nxt0; wf := bnder |}) as ssser by admit. 
+        specialize (IHnxt0 (delete (S nxt0) Hp) bnder (HTunfold h (S nxt0) t) v_size dagger ccer ssser).
+        unfold lookup_heap_full, lookup_heap in IHnxt0.
+        simpl in IHnxt0.
+        rewrite lookup_delete_eq in IHnxt0. simpl in IHnxt0.
+        clear ssser ccer dagger H.   
+
+      }
+
+
+
+  (* apply (heap_induction space_bound_heap_ind_principle). 
+  - unfold space_bound_heap_ind_principle. intros t v_size dag cc sss.
+    unfold empty_heap; simpl.
+    unfold lookup_heap, lookup_heap_full. simpl. rewrite lookup_empty.
+    lia.
+  - unfold space_bound_heap_ind_principle.
+    intros Hp IH. split.
+    + intros H n t0 v_size dag cc sss.           *)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  (* induction n; intros t Hp v_size dag cc sss.
+  - simpl in *. unfold lookup_heap_full, lookup_heap.
+    destruct (H Hp !! 0) eqn:lkup.
+    + destruct p as (t0, n0). simpl.
+      unfold compact_configuration in cc.
+      pose proof (sss 0 t0 n0 lkup) as help.
+      pose proof space_bound_unfold_step t 0 t0 _ _ sss ltac:(unfold lookup_heap; rewrite lkup; simpl; reflexivity).
+      admit.
+      (* needs subterm machinery *)
+    + lia.
+  - simpl in *.
+    unfold lookup_heap_full, lookup_heap.
+    destruct (H Hp !! S n) eqn:lkup; simpl.
+    + destruct p as (t0, n0); simpl.
+      admit.
+      (* needs subterm machinery *)
+    + eapply IHn; eassumption.
+Admitted.     *)
+
+
+ *)
