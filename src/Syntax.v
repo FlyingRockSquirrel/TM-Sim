@@ -645,6 +645,34 @@ Proof.
   destruct (H1 !! n); simpl in H0; try congruence. 
 Qed.  
 
+Lemma fmap_heap_cond_aux : 
+  forall H nxt (f : (HTerm * nat) -> (HTerm * nat)), 
+  (forall n, nxt <= n -> H !! n  = None) ->
+  (forall n, nxt <= n -> (fmap(M := gmap nat) f H ) !! n  = None).
+Proof.
+  intros H0 nxt0 f H n ineq.
+  rewrite lookup_fmap.
+  specialize (H n ineq).
+  rewrite H. simpl. reflexivity.
+Qed.
+
+Lemma fmap_heap_cond : 
+  forall H nxt (f : (HTerm * nat) -> (HTerm * nat)), 
+  Squash (forall n, nxt <= n -> H !! n  = None) ->
+  Squash (forall n, nxt <= n -> (fmap(M := gmap nat) f H ) !! n  = None).
+Proof.
+  intros H0 nxt0 f H.
+  inversion H. econstructor.
+  eapply fmap_heap_cond_aux; eassumption.  
+Qed.
+
+Definition fmap_heap Hp (f : (HTerm * nat) -> (HTerm * nat)) : Heap :=
+  {|
+    H := (f <$> (H Hp)); 
+    nxt := (nxt Hp); 
+    wf := (fmap_heap_cond _ _ f (wf Hp))
+  |}. 
+
 End Heaps. 
 
 Section Configurations. 

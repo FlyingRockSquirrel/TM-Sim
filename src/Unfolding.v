@@ -1,4 +1,8 @@
 From AbsMach Require Import Syntax. 
+From Stdlib Require Import Program.Wf.   
+From Stdlib Require Import Recdef.        
+
+
 
 Section Unfolding. 
 
@@ -134,6 +138,20 @@ Fixpoint HT_unfold_abstract n Hp t :=
     match lookup_heap Hp (S n') with
     | Some t' => HT_unfold_abstract n' Hp (HTunfold t' (S n') t)
     | None => HT_unfold_abstract n' Hp t
+    end
+  end. 
+
+Fixpoint HT_unfold_abstract_heapmod n Hp t : (HTerm * Heap) :=
+  match n with
+  | 0 => 
+    match lookup_heap Hp 0 with
+    | Some t' => (HTunfold t' 0 t, fmap_heap Hp (fun '(t0, n') => (HTunfold t' 0 t0, n')))
+    | None => (t, Hp)
+    end
+  | S n' => 
+    match lookup_heap Hp (S n') with
+    | Some t' => HT_unfold_abstract_heapmod n' (fmap_heap Hp (fun '(t0, n0) => (HTunfold t' (S n') t0, n0))) (HTunfold t' (S n') t)
+    | None => HT_unfold_abstract_heapmod n' Hp t
     end
   end. 
 
@@ -647,4 +665,143 @@ Proof.
   - simpl in *. destruct (lookup_heap Hp (S n)); eapply IHn; try eassumption.
 Qed.  
 
+Lemma fmap_heap_unfold_dag_stable : 
+  forall n Hp h , 
+    heap_dag Hp ->
+    forall n', 
+      n' <= n ->
+      lookup_heap (fmap_heap Hp (fun '(t0,n0) => (HTunfold h (S n) t0, n0))) n' = lookup_heap Hp n'.
+Proof.
+  intros n Hp h dag n' ineq.
+  unfold lookup_heap. unfold fmap_heap.
+  simpl. rewrite lookup_fmap.
+  destruct (H Hp !! n') eqn:lkup; [|simpl; reflexivity].
+  destruct p.
+  simpl.
+  enough ((HTunfold h (S n) h0) = h0); [congruence|].
+  eapply HTunfold_no_instance.
+  unfold not. intros H. 
+  pose proof dag n' h0 ltac:(unfold lookup_heap; rewrite lkup; simpl; reflexivity) (S n) H as H0. lia.
+Qed.  
+
+Lemma fmap_heap_unfold_preserves_dag : 
+  forall n Hp h, 
+    heap_dag Hp ->
+    lookup_heap Hp n = Some h ->
+    heap_dag (fmap_heap Hp (λ '(t0, n0), (HTunfold h n t0, n0))).
+Proof.
+  intros n Hp h dag lkup.
+  unfold heap_dag. intros n0 t lkup' n1 inn'.
+  unfold lookup_heap in *. unfold fmap_heap in lkup'. simpl in lkup'.
+  rewrite lookup_fmap in lkup'.
+  destruct (H Hp !! n0) eqn:hkup; simpl in lkup'; [| congruence]. 
+  destruct p as (t2, n2).
+  simpl in lkup'.
+  inversion lkup'; subst. clear lkup'.
+  destruct (decide (n ∈ (addrs t2))) as [inn | outn].
+  - pose proof dag n h lkup n as H.
+    destruct (decide (n ∈ addrs h)) as [nin | nout]; [specialize (H nin); lia|clear H]. 
+    pose proof HTunfold_addrs_explicit t2 n h nout inn as H. rewrite H in inn'.
+    eapply elem_of_difference in inn'.
+    destruct inn' as (inn', nelem).
+    rewrite elem_of_union in inn'. destruct inn' as [inn'|inn'].
+    + eapply (dag n0 _ ltac:(unfold lookup_heap; rewrite hkup; simpl; reflexivity) n1 inn').
+    + pose proof (dag n _ ltac:(unfold lookup_heap; eapply lkup) n1 inn') as ineq1.
+      pose proof (dag n0 _ ltac:(unfold lookup_heap; rewrite hkup; simpl; reflexivity) n inn).
+      lia.
+  - rewrite HTunfold_no_instance in inn'; [|eassumption].
+    eapply dag; [|eapply inn'].
+    unfold lookup_heap; rewrite hkup; simpl. reflexivity.
+Qed.        
+
+Lemma HT_unfold_abstract_heapmod_sound_dag : 
+  forall n Hp t, 
+    heap_dag Hp ->
+    (HT_unfold_abstract_heapmod n Hp t).1 = HT_unfold_abstract n Hp t.
+Proof.
+  induction n; intros Hp t dag.
+  - simpl in *. destruct (lookup_heap Hp 0) eqn:lkup; simpl; reflexivity.
+  - simpl in *. destruct (lookup_heap Hp (S n)) eqn:lkup; [|eapply IHn; eassumption].
+    simpl.   
+    pose proof fmap_heap_unfold_dag_stable n Hp h dag as sub_help. 
+    pose proof HT_unfold_abstract_domain n _ _  sub_help (HTunfold h (S n) t) as sub.
+    rewrite <- sub.
+    eapply IHn.   
+    eapply fmap_heap_unfold_preserves_dag; eassumption.
+Qed. 
+
 End Unfolding. 
+
+Section RevUnfold.
+
+Definition HTunfold_config h n t Hp : (HTerm * Heap) :=
+  (HTunfold h n t, fmap_heap Hp (fun '(u, n') => (HTunfold h n u, n'))). 
+
+Lemma HTunfold_config_pres_nxt :  
+  forall h n t Hp, 
+    nxt Hp = nxt (HTunfold_config h n t Hp).2.
+Proof.
+  intros h n t Hp.
+  unfold HTunfold_config.
+  unfold fmap_heap. simpl. reflexivity.
+Qed.        
+
+Function RevUnfoldAbstract (p : nat * (HTerm * Heap)) {measure (fun p => nxt (p.2.2) - p.1) p } : (HTerm * Heap) :=
+let (n, p') := p in 
+let (t, Hp) := p' in
+match ((nxt Hp) - n) with
+| 0 => (t, Hp)
+| S n' => 
+  match (lookup_heap Hp n) with
+  | Some h => RevUnfoldAbstract ((S n), ((HTunfold_config h n t Hp).1, (HTunfold_config h n t Hp).2))
+  | None => RevUnfoldAbstract ((S n), (t, Hp))
+  end
+end.
+Proof. 
+  - intros p n p' t Hp eq1 eq2 n' meas h lkup.
+    simpl. lia.
+  - intros p n p' t Hp eq1 eq2 n' meas lkup.
+    simpl. lia.
+Qed.
+
+Lemma RevUnfoldAbstractApp : 
+  forall m n Hp, 
+    nxt Hp - n = m ->
+    forall t0 t1 t0' t1' Hp0 Hp1, 
+      RevUnfoldAbstract (n, (t0, Hp)) = (t0', Hp0) ->
+      RevUnfoldAbstract (n, (t1, Hp)) = (t1', Hp1) ->
+      RevUnfoldAbstract (n, (HApp t0 t1, Hp)) = (HApp t0' t1', Hp0) /\ Hp0 = Hp1.
+Proof.
+  intros m. induction m as [| m IH].
+  - intros n Hp e t0 t1 t0' t1' Hp0 Hp1 H H0.
+    split.
+    + rewrite RevUnfoldAbstract_equation in *. rewrite e in *.
+      inversion H; inversion H0; subst; reflexivity.
+    + rewrite RevUnfoldAbstract_equation in *. rewrite e in *.
+      inversion H; inversion H0; subst; reflexivity.
+  - intros n Hp e t0 t1 t0' t1' Hp0 Hp1 H H0.
+    split.
+    + rewrite RevUnfoldAbstract_equation in *.
+      rewrite e in H, H0.
+      rewrite e.
+      destruct (lookup_heap Hp n) eqn:lkup.
+      * specialize (IH (S n) (HTunfold_config h n t0 Hp).2).
+        rewrite <- (HTunfold_config_pres_nxt h n t0 Hp) in IH.
+        specialize (IH ltac:(lia) _ _ _ _ _ _ H H0).
+        tauto.
+      * specialize (IH (S n) Hp ltac:(lia) _ _ _ _ _ _ H H0).
+        tauto.
+    + rewrite RevUnfoldAbstract_equation in *.
+      rewrite e in H, H0.
+      (* rewrite e. *)
+      destruct (lookup_heap Hp n) eqn:lkup.
+      * specialize (IH (S n) (HTunfold_config h n t0 Hp).2).
+        rewrite <- (HTunfold_config_pres_nxt h n t0 Hp) in IH.
+        specialize (IH ltac:(lia) _ _ _ _ _ _ H H0).
+        tauto.
+      * specialize (IH (S n) Hp ltac:(lia) _ _ _ _ _ _ H H0).
+        tauto.
+Qed. 
+
+
+End RevUnfold. 
